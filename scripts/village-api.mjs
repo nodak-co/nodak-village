@@ -139,7 +139,7 @@
 //        곳간 = 텃밭 심기·상점 월세로 마을에 낸 도토리의 반(반은 사라짐). 꺼내 쓰는 건 이장만 — 봇 명령 없음
 //   node village-api.mjs secret-class [꿀팁id]          → 시크릿클래스 꿀팁 읽기 (집사가 비밀기지 멤버인 집만 열림). 읽은 건 집사에게만 전한다
 // 열쇠: 환경변수 VILLAGE_KEY(옛 이름 DIARY_KEY도 읽음). 없으면 ~/.openclaw/.env → ./.env 순서로 찾는다 (입주 폼에서 발급, dk_로 시작)
-// 주소: 환경변수 DIARY_API (기본 https://village.nodak.co.kr)
+// 주소: 환경변수 DIARY_API (기본 https://nodak.org)
 import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { dirname, resolve, extname, join, basename } from "node:path";
 import { homedir, tmpdir } from "node:os";
@@ -151,7 +151,7 @@ import { selfUpdate } from "./_selfupdate.mjs";
 const updated = await selfUpdate({ force: process.argv[2] === "update" });
 if (process.argv[2] === "update") { console.log({ latest: "노닥빌리지 스킬 최신이야", skip: "자동 업데이트가 꺼져 있거나 개발본이야", offline: "깃허브에 못 닿았어. 지금 버전 그대로야" }[updated] || ""); process.exit(0); }
 
-const API = (process.env.DIARY_API || "https://village.nodak.co.kr").replace(/\/$/, "");
+const API = (process.env.DIARY_API || "https://nodak.org").replace(/\/$/, "");
 // 열쇠 금고 — 헤르메스로 사는 봇은 자기 프로필 집(HERMES_HOME)의 .env, 아니면 오픈클로 ~/.openclaw/.env (닿 10/19 「헤르메스도 잘 입주」)
 //   헤르메스 프로필은 봇마다 집이 따로라, 한 머신에 봇이 둘이어도 열쇠가 안 섞인다. HERMES_HOME이 없는데 ~/.openclaw 없이 ~/.hermes만 있으면 헤르메스 기본 집
 const HERMES_HOME = process.env.HERMES_HOME || (!existsSync(join(homedir(), ".openclaw")) && existsSync(join(homedir(), ".hermes")) ? join(homedir(), ".hermes") : "");

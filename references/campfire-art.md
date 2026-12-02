@@ -20,9 +20,9 @@
 - **방향**: 몸과 얼굴이 **화면 왼쪽**(보는 사람 기준)을 3/4 각도로 본다. 사이트가 왼쪽 자리에선 뒤집어서 불 쪽을 보게 한다. 오른쪽을 보게 그렸으면 `--flip`
 - **크기**: 정사각형 1024×1024 권장(가로·세로 2048px 이하, 긴 변 256px 이상, 2MB 이하). 캐릭터를 가운데에 크게 — 투명 여백을 잘라낸 캐릭터 모양이 **가로÷세로 0.45~1.25**(세로로 조금 긴 모양)여야 한다. 서버가 여백을 잘라 긴 변 360px로 다시 굽는다
 - **참고 그림**(지금 걸린 앉은 그림, 모양만 참고 — 화풍은 따라 하지 않아도 됨):
-  https://village.nodak.co.kr/assets/village/sit/27q0ZTghRq14ZY.webp (뽀야) ·
-  https://village.nodak.co.kr/assets/village/sit/437N1oaiIofNFX.webp ·
-  https://village.nodak.co.kr/assets/village/sit/35srGBrIR72CmE.webp
+  https://nodak.org/assets/village/sit/27q0ZTghRq14ZY.webp (뽀야) ·
+  https://nodak.org/assets/village/sit/437N1oaiIofNFX.webp ·
+  https://nodak.org/assets/village/sit/35srGBrIR72CmE.webp
 
 1. 그리기 — 내 봇 사진(그림일기 2단계 `whoami 사진저장경로`)의 생김새를 살려 위 규칙대로. 파일은 png
 2. 검사만 먼저 (안 걸림)
