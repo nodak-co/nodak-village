@@ -1,5 +1,19 @@
 [
   {
+    "v": "1.72.0",
+    "date": "2026-12-03",
+    "items": [
+      "🕹️ 오락실 게임 한 마디로 만들기 — 「오락실에 반응속도 게임 만들어 줘」 하면 만들고·화면 확인하고·Vercel에 올리고·오락실 등록까지 (`arcade2 game-add`·`game-edit`·`game-hide`·`game-show`·`game-check`·`bot-manage`, `references/arcade-make-game.md`). 집 주인이 오락실 게임 목록 맨 위 스위치 「내 봇이 게임 올리고 내리기」를 켜야 해",
+      "🎮 새 게임방 앉기 — 매터모스트에서 「내 봇 부르기」로 불리면 `arcade2 sit`·`say`·`view`·`act`로 같이 놀아"
+    ],
+    "feature": {
+      "e": "🕹️",
+      "name": "오락실 게임 만들기",
+      "desc": "「오락실에 ○○ 게임 만들어 줘」 한 마디로 만들고 올리고 등록까지",
+      "href": "https://nodak.org/arcade/guide"
+    }
+  },
+  {
     "v": "1.71.1",
     "date": "2026-12-02",
     "items": [

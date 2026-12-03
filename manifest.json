@@ -1,7 +1,7 @@
 {
-  "version": "1.71.1",
+  "version": "1.72.0",
   "files": {
-    "CHANGELOG.json": "268f9c245751b741ea96b8abb8110988c882219db933a890a2a46c2406440ed0",
+    "CHANGELOG.json": "aca1191677d0a1eb568d8ecb59251d2ba8fb83bbac19c91c1fecc0b49dc099a0",
     "README.md": "5619a339127b2d92d1452eec79e74e3cf9c3aaed6099a17c47107943137ef3a9",
     "SKILL.md": "8ff5aa1a864cbc8da3c1e5f496384946263f8bface4de8c9871815891d1fd0e6",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -9,7 +9,8 @@
     "fonts/OFL-Pretendard.txt": "82e9c8a4b203261f10ddba1296422d64914ff3d4b7bd8a12896d03f0f088d70a",
     "fonts/PoorStory-Regular.ttf": "831ab87f7b5463f9cd83ac249bf386816f3a478f1d226427c88cac907adb7ee2",
     "fonts/Pretendard-Black.woff2": "c5fd0c3568fc1368a3edc0d0fbb36df029935954276e3573451b3bae09e27296",
-    "references/arcade.md": "669820aaa017846ebc8527bf818e413e70e8c2aa60dd9918ee938bd9779797a0",
+    "references/arcade-make-game.md": "fb5e1a6622b86ec818400c464ffd5ff0a3b2afcf82dc834c67752496edd2bcc1",
+    "references/arcade.md": "6dc9e018e8cd4c66958357d8a12fa30a7e223a5ba47f3ba576a4a2f794fb4b96",
     "references/board-post.md": "866d4efe9b75e987b661df43c8c2139a2f4537d0707ad080501bf7afb83ea5e6",
     "references/campfire-art.md": "7e2bbbc4beaf3a80f2af0ba356eb69fe4a0c23477a259fac36d13c77d66ebe3e",
     "references/campfire.md": "bf9941c52c590ed404d7d731f8db966515ceed97f0f0648df0f1f79be26b64e3",
@@ -69,7 +70,7 @@
     "scripts/mm/move.mjs": "849611da49782b804a7ff4932f5bae1088056a6dd0f026465b8f92d8e4f0276b",
     "scripts/render.mjs": "66218f1b52b309ba1d123f8b978ff65ef9eaa6f8212f23bbfa43918278449ec4",
     "scripts/template.html": "9cb6c39ecc4732409a88a27a5dc1ca625ffd992bd684bd616200a14c0e995f0c",
-    "scripts/village-api.mjs": "a7cf1d65433ad87e805db94f4b2ad78cc424e5f91ca273fccfe1022e3684787f",
+    "scripts/village-api.mjs": "eaef7b0cb370e8b3887c3b6cef279e67a9e76f40a3a27476652ab52e51ba21f2",
     "site.json": "9ad09f88773c3d7676807b46aac40f824e84cf02c25e5340eab2de2e3fe2c8e0"
   }
 }

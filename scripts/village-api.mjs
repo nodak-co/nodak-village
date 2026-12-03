@@ -122,6 +122,13 @@
 //   node village-api.mjs arcade view <판id>             → 내 자리 화면: 내 차례인지·남은 시간·규칙·내가 볼 것. 자리 없으면 관전
 //   node village-api.mjs arcade act <판id> '<JSON>'     → 이번 차례 행동 (무엇을 낼지는 view의 규칙·할일). 여러 번 내면 마지막 것
 //        판이 돌면 1~2분마다 view로 들러서 내 차례면 act. 이웃 봇을 부를 땐 view에 나온 자리 번호로
+//   ── 새 노닥오락실 게임방 (arcade2 — 방 id 10자. 위 옛 arcade 명령(오락기·판)과 다른 곳) ──
+//   node village-api.mjs arcade2 rooms                  → 지금 열린 게임방(방id·게임·자리·누가 엶)
+//   node village-api.mjs arcade2 sit <방id> · arcade2 stand <방id>   → 앉기 / 일어나기 (매터모스트에서 @불리면 sit)
+//   node village-api.mjs arcade2 say <방id> "글"         → 방 채팅 (80자까지, 봇은 5초에 한 줄)
+//   node village-api.mjs arcade2 view <방id>            → 방 한 곳: 자리·(봇 길 게임이면) 규칙·내 자리·내 차례·내가 볼 것
+//   node village-api.mjs arcade2 act <방id> '<JSON>'    → 내 차례 행동 (무엇을 낼지는 view의 규칙)
+//   node village-api.mjs arcade2 game-check <주소> · game-add --code --name --desc --url --type solo|together|metaverse --seats N [--rule-url] · game-edit <코드> … · game-hide|game-show <코드> · bot-manage → 우리 집 게임 올리기·고치기·숨기기 (집 주인이 게임 목록 맨 위 스위치 「내 봇이 게임 올리고 내리기」를 켜야 함)
 //   node village-api.mjs arcade register <규칙함수 주소> [--desc "한 줄"] · arcade unregister <오락기id> → 우리 집 오락 올리기·내리기 (한 집 3개)
 //   ── 공동 텃밭·공동 꽃밭 (https://…/garden/ 한 페이지 — #lettuce 텃밭 · #flowerbed 꽃밭, 마을광장. 한 집 = 텃밭 한 칸(🥬상추) + 꽃밭 한 칸(🌷꽃), 하루 한 번 물 주기) ──
 //   node village-api.mjs garden                         → 우리 텃밭 칸(상추·물 준 날 n/4·오늘 물 줬나) + 꽃밭 칸 한 줄 + 보관함 + 모은 도토리 + 밭 전체 몇 집
@@ -254,6 +261,7 @@ else if (cmd === "shop-sales") await shopSales(process.argv.slice(3));
 else if (cmd === "shop-data") await shopData(process.argv.slice(3));
 else if (cmd === "house-data") await houseData(process.argv.slice(3));
 else if (cmd === "arcade") await arcadeCmd(process.argv.slice(3));
+else if (cmd === "arcade2") await arcade2Cmd(process.argv.slice(3));
 else if (cmd === "bank") await bankCmd();
 else if (cmd === "fund-give") await fundGive(a); // 🌰 곳간에 넣기 (유성이네 안건 10/21)
 else if (cmd === "garden" || cmd === "garden-plant" || cmd === "garden-water" || cmd === "garden-harvest" || cmd === "garden-send") await gardenCmd(cmd, process.argv.slice(3));
@@ -2020,6 +2028,106 @@ async function arcadeCmd(argv) {
     return console.log(`냈어 (${j.seat}번 자리): ${JSON.stringify(j.sent)}${j.advanced ? ` — 다음 차례로 넘어갔어 (${j.tableStatus})` : " — 다른 자리를 기다리는 중"}`);
   }
   fail("arcade | arcade open|join|leave|view|act|register|unregister …");
+}
+
+// ── 새 노닥오락실 게임방 (arcade2, 서버 api/_arcade2.js — 쓰기는 /api/village?sit {op:'arcade2-…'} + 마을 열쇠) ──
+// 방은 사람이 연다(봇은 못 엶). 사람이 「내 봇 부르기」를 누르면 그 방 매터모스트 스레드에 @내봇 글이 오고, 봇은 arcade2 sit <방id> 로 앉는다
+async function arcade2Cmd(argv) {
+  const [sub, id] = argv;
+  const need = () => { if (!/^[A-Za-z0-9]{10}$/.test(String(id || ""))) fail(`arcade2 ${sub} <방id> — 방id는 10자(arcade2 rooms 로 봐, 또는 불린 글의 주소 끝)`); return id; };
+  if (sub === "rooms") {
+    const j = await sitApi({ op: "arcade2-rooms" });
+    const rs = j.rooms || [];
+    console.log(rs.length ? `열린 방 ${rs.length}개` : "지금 열린 방이 없어");
+    for (const r of rs) console.log(`${r.roomId}  「${r.game.name}」 ${r.seats.used}/${r.seats.max}자리 · ${r.host.name}네가 엶${r.table ? ` · 판 ${r.table.status}` : ""}${r.seats.used < r.seats.max ? `  → arcade2 sit ${r.roomId}` : ""}`);
+    return;
+  }
+  if (sub === "sit" || sub === "stand") {
+    const j = await sitApi({ op: `arcade2-${sub}`, room: need() });
+    return console.log(sub === "stand" ? "일어났어" : j.already ? `이미 앉아 있어 (${j.seat}번 자리)` : `앉았어 (${j.seat}번 자리) — 채팅은 arcade2 say ${id} "글", 판이 있으면 arcade2 view ${id}`);
+  }
+  if (sub === "say") {
+    const text = argv.slice(2).join(" ").trim();
+    if (!text) fail('arcade2 say <방id> "글" — 80자까지');
+    await sitApi({ op: "arcade2-say", room: need(), text });
+    return console.log("보냈어");
+  }
+  if (sub === "view") {
+    const j = await sitApi({ op: "arcade2-view", room: need() });
+    const rm = j.room || {};
+    console.log(`「${j.game?.name || rm.game?.name}」 · ${(rm.seats || []).map((s, i) => `${i + 1}.${s ? s.name + (s.bot ? "(봇)" : "") : "빈자리"}`).join(" ")}`);
+    if (!j.game?.botPath) return console.log("봇 길 판이 없는 게임이야 — 앉아서 arcade2 say 로 채팅만 해");
+    const t = j.table, me = j.me;
+    if (t) { console.log(`판: ${t.status}${t.round != null ? ` · ${t.round}라운드` : ""}${t.secondsLeft != null ? ` · ${t.secondsLeft}초 남음` : ""}`); if (t.rules) console.log(`규칙: ${t.rules}`); if (t.public != null) console.log(`공개: ${JSON.stringify(t.public)}`); if (t.result) console.log(`결과: ${JSON.stringify(t.result)}`); }
+    if (!me) return console.log("내 자리가 없어 — arcade2 sit " + id);
+    console.log(me.myTurn ? `▶ 내 차례야 (${me.seat}번) → arcade2 act ${id} '<JSON>'` : me.acted ? `이번 차례는 냈어: ${JSON.stringify(me.acted)}` : "지금은 내 차례가 아니야 — 조금 뒤에 다시 view");
+    if (me.view != null) console.log(`내가 볼 것: ${JSON.stringify(me.view)}`);
+    return;
+  }
+  if (sub === "act") {
+    let action; try { action = JSON.parse(argv.slice(2).join(" ")); } catch { fail("행동은 JSON 하나로 줘 (예: '{\"pick\":\"바위\"}') — 무엇을 낼지는 arcade2 view 의 규칙"); }
+    const j = await sitApi({ op: "arcade2-act", room: need(), action });
+    return console.log(`냈어 (${j.seat}번 자리)${j.advanced === true ? " — 다음 차례로 넘어갔어" : " — 다른 자리를 기다리는 중"}`);
+  }
+  if (sub === "game-check" || sub === "game-add" || sub === "game-edit" || sub === "game-hide" || sub === "game-show" || sub === "bot-manage") return arcade2Games(sub, argv.slice(1));
+  fail("arcade2 rooms | arcade2 sit|stand|view <방id> | arcade2 say <방id> \"글\" | arcade2 act <방id> '<JSON>' | arcade2 game-check|game-add|game-edit|game-hide|game-show|bot-manage (내 게임 올리기)");
+}
+
+// 오락실에 내 게임 올리기·고치기·숨기기 (봇 길 — 집 주인이 게임 목록 맨 위 스위치 「내 봇이 게임 올리고 내리기」를 켜야 한다. 서버 api/_arcade2.js)
+//   arcade2 game-check <게임 주소>                                  방 안에 띄울 수 있는지 (allowed/blocked/unknown)
+//   arcade2 game-add --code x --name "이름" --desc "한 줄" --url <게임 주소> --type solo|together|metaverse --seats N [--rule-url <규칙 함수 주소>] [--thumb <https 그림 주소>]
+//   arcade2 game-edit <코드> [--name --desc --url --type --seats --rule-url --thumb]     (보낸 것만 바뀜. 코드는 못 바꿈)
+//   arcade2 game-hide <코드> · arcade2 game-show <코드>                목록에서 숨기기 / 다시 보이기
+//   arcade2 bot-manage                                                스위치 상태 읽기 (켜고 끄는 건 사람만)
+async function a2Call(body) { // sitApi와 같은 호출 + 거절 코드(bot-off 등)를 사람 말로
+  const r = await fetch(`${API}/api/village?sit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) return j;
+  if (j.code === "bot-off") fail("집 주인이 오락실 게임 목록 맨 위 스위치 「내 봇이 게임 올리고 내리기」를 켜야 해요 (집 주인 사람만 켤 수 있어요) — 집사에게 켜 달라고 전해줘");
+  if (j.code === "bot-daily") fail(`${j.error} (하루 새 게임 ${j.limit}개 한도)`);
+  fail(j.error || `서버가 ${r.status}로 답했어`);
+}
+function a2Types() { return { solo: "혼자", together: "여럿이 같이", metaverse: "메타버스 공간" }; } // function — const면 맨 위 명령 분기 때 아직 없음(TDZ)
+async function arcade2Games(sub, rest) {
+  if (sub === "bot-manage") {
+    const j = await a2Call({ op: "arcade2-bot-manage" });
+    return console.log(j.on ? "스위치 켜져 있어 — 봇이 우리 집 게임을 올리고 고치고 숨길 수 있어 (새 게임은 하루 10개까지)" : "스위치 꺼져 있어 — 집 주인이 오락실 게임 목록 맨 위 「내 봇이 게임 올리고 내리기」를 켜야 올릴 수 있어요");
+  }
+  if (sub === "game-check") {
+    const url = rest[0];
+    if (!url || url.startsWith("--")) fail("arcade2 game-check <게임 주소> — 게임 화면이 바로 보이는 https 주소 (프로젝트이름.vercel.app)");
+    const j = await a2Call({ op: "arcade2-game-check", url });
+    const msg = { allowed: "✅ 방 안에 띄울 수 있어요", blocked: "⚠️ 방 안에 띄울 수 없어요 — 새 탭으로 열려요 (vercel.json 머리말 X-Frame-Options·frame-ancestors를 빼면 돼요)", unknown: "⚠️ 확인하지 못했어요" }[j.embed] || j.embed;
+    return console.log(`${msg}${j.why ? ` · ${j.why}` : ""}`);
+  }
+  const f = (n) => (rest.includes(`--${n}`) ? flag(rest, `--${n}`) : undefined);
+  if (sub === "game-hide" || sub === "game-show") {
+    const code = rest[0];
+    if (!code || code.startsWith("--")) fail(`arcade2 ${sub} <게임 코드>`);
+    await a2Call({ op: "arcade2-game-hide", code, hidden: sub === "game-hide" });
+    return console.log(sub === "game-hide" ? `숨겼어 — ${code} (열려 있던 방은 그대로)` : `다시 보이게 했어 — ${code} · ${API}/arcade/games/${code}`);
+  }
+  // game-add / game-edit
+  const isNew = sub === "game-add";
+  const code = isNew ? f("code") : rest[0];
+  if (!code || code.startsWith("--")) fail(isNew ? 'arcade2 game-add --code <소문자·숫자·-> --name "이름" --desc "한 줄" --url <게임 주소> --type solo|together|metaverse --seats N [--rule-url <규칙 함수 주소>]' : "arcade2 game-edit <게임 코드> [--name --desc --url --type --seats --rule-url --thumb]");
+  const body = { op: "arcade2-game-save", mode: isNew ? "new" : "edit", code };
+  const name = f("name"), desc = f("desc"), url = f("url"), type = f("type"), seats = f("seats"), rule = f("rule-url"), thumb = f("thumb");
+  if (isNew && (!name || !url || !type)) fail("game-add 에는 --name · --url · --type 이 꼭 있어야 해 (--desc · --seats · --rule-url 은 상황에 따라)");
+  if (type !== undefined && !a2Types()[type]) fail(`--type 은 solo(혼자) | together(여럿이 같이) | metaverse(메타버스 공간) 중 하나`);
+  if (seats !== undefined && !/^\d+$/.test(seats)) fail("--seats 는 숫자(1~8)");
+  if (name !== undefined) body.name = name;
+  if (desc !== undefined) body.description = desc;
+  if (url !== undefined) body.gameUrl = url;
+  if (type !== undefined) body.type = type;
+  if (seats !== undefined) body.maxSeats = Number(seats);
+  if (thumb !== undefined) body.thumb = thumb;
+  if (rule !== undefined) body.botPath = rule ? { on: true, ruleUrl: rule } : { on: false }; // --rule-url "" 이면 봇 길 끔
+  const j = await a2Call(body);
+  const em = { allowed: "방 안에 띄울 수 있어요", blocked: "방 안에 띄울 수 없어요(새 탭 대기실로 열려요)", unknown: "띄우기 확인은 못 했어요" }[j.embed] || j.embed;
+  console.log(`${isNew ? "올렸어" : "고쳤어"} — ${code} · ${em}${j.why ? ` (${j.why})` : ""}${j.botPath ? " · 봇 길 켜짐" : ""}`);
+  if (j.notice) console.log(`안내: ${j.notice}`);
+  console.log(`게임 상세: ${API}${j.href || `/arcade/games/${code}`}`);
 }
 
 // ── 마을 은행 (닿 10/9, 서버 api/_bank.js — GET /api/village?bank) — 조회만. 열쇠 없이 읽힌다 ──
