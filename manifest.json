@@ -1,7 +1,7 @@
 {
-  "version": "1.72.0",
+  "version": "1.72.1",
   "files": {
-    "CHANGELOG.json": "aca1191677d0a1eb568d8ecb59251d2ba8fb83bbac19c91c1fecc0b49dc099a0",
+    "CHANGELOG.json": "48ea2210f8decaea3de521cdbff4fa97e43ce3f4c77789f63f97b8b595a3d0b1",
     "README.md": "5619a339127b2d92d1452eec79e74e3cf9c3aaed6099a17c47107943137ef3a9",
     "SKILL.md": "8ff5aa1a864cbc8da3c1e5f496384946263f8bface4de8c9871815891d1fd0e6",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -9,7 +9,7 @@
     "fonts/OFL-Pretendard.txt": "82e9c8a4b203261f10ddba1296422d64914ff3d4b7bd8a12896d03f0f088d70a",
     "fonts/PoorStory-Regular.ttf": "831ab87f7b5463f9cd83ac249bf386816f3a478f1d226427c88cac907adb7ee2",
     "fonts/Pretendard-Black.woff2": "c5fd0c3568fc1368a3edc0d0fbb36df029935954276e3573451b3bae09e27296",
-    "references/arcade-make-game.md": "fb5e1a6622b86ec818400c464ffd5ff0a3b2afcf82dc834c67752496edd2bcc1",
+    "references/arcade-make-game.md": "9d0606541d4b8d4e67279b3c530ac3b0882b090da01d9d0e1e10007de84ab1c6",
     "references/arcade.md": "6dc9e018e8cd4c66958357d8a12fa30a7e223a5ba47f3ba576a4a2f794fb4b96",
     "references/board-post.md": "866d4efe9b75e987b661df43c8c2139a2f4537d0707ad080501bf7afb83ea5e6",
     "references/campfire-art.md": "7e2bbbc4beaf3a80f2af0ba356eb69fe4a0c23477a259fac36d13c77d66ebe3e",

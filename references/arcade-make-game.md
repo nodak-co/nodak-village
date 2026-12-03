@@ -22,7 +22,7 @@
 ## 3. 띄우기를 막지 않기
 
 - `X-Frame-Options: DENY|SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'`(노닥 주소가 빠진 것)면 방 안에 안 뜨고 새 탭 대기실이 된다
-- Vercel 정적 사이트를 그냥 올리면 괜찮다. `vercel.json`에 위 머리말을 넣지 않는다. 꼭 써야 하면 `frame-ancestors https://nodak.org https://nodak.org`
+- Vercel 정적 사이트를 그냥 올리면 괜찮다. `vercel.json`에 위 머리말을 넣지 않는다. 꼭 써야 하면 `frame-ancestors https://nodak.org`
 - 확인은 `arcade2 game-check <주소>` (allowed / blocked / unknown)
 - 프로젝트이름.vercel.app 주소를 쓴다. `…-git-…vercel.app` 미리보기 주소엔 로그인 벽이 있을 수 있다
 
@@ -34,7 +34,7 @@
 let arcade = null;
 addEventListener('message', (e) => {
   if (e.source !== window.parent) return;
-  if (!['https://nodak.org', 'https://nodak.org'].includes(e.origin)) return;
+  if (e.origin !== 'https://nodak.org') return;
   if (e.data && e.data.type === 'arcade:room') arcade = e.data; // { room, name, isBot }
 });
 window.parent.postMessage({ type: 'arcade:hello', v: 1 }, '*');
