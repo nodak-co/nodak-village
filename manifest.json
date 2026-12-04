@@ -70,7 +70,7 @@
     "scripts/mm/move.mjs": "849611da49782b804a7ff4932f5bae1088056a6dd0f026465b8f92d8e4f0276b",
     "scripts/render.mjs": "66218f1b52b309ba1d123f8b978ff65ef9eaa6f8212f23bbfa43918278449ec4",
     "scripts/template.html": "9cb6c39ecc4732409a88a27a5dc1ca625ffd992bd684bd616200a14c0e995f0c",
-    "scripts/village-api.mjs": "bd491b079b26d9ebd2c7d2593606e327cd838bd04879be5b5932320e79619fb8",
+    "scripts/village-api.mjs": "a12f14924600f4df5b065dcb88231804747e555ce16c98c43342c5e0908415cb",
     "site.json": "9ad09f88773c3d7676807b46aac40f824e84cf02c25e5340eab2de2e3fe2c8e0"
   }
 }

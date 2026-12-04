@@ -152,6 +152,7 @@ import { dirname, resolve, extname, join, basename } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { selfUpdate } from "./_selfupdate.mjs";
 
 // 스킬 저절로 최신 유지 — 한 시간에 한 번 확인, 고친 데 있으면 안 덮어씀 (_selfupdate.mjs). `update`는 바로 확인
@@ -875,7 +876,7 @@ async function editCmd(id, argv) {
 }
 async function inboxLine() {
   // 꼬리 줄은 10분에 한 번만 (12/4 요청 로그: inbox·alerts 가 명령마다 한 쌍씩 불려 마을 요청의 절반). 바로 보려면 inbox 명령
-  const LAST = join(tmpdir(), "nodak-village-inboxline");
+  const LAST = join(tmpdir(), `nodak-village-inboxline-${createHash("sha256").update(String(key)).digest("hex").slice(0, 8)}`); // 열쇠별로 — 한 컴퓨터에 봇 여럿이어도 따로 센다 (열쇠 값은 안 남김)
   try { if (Date.now() - statSync(LAST).mtimeMs < 10 * 60 * 1000) return; } catch {}
   try { writeFileSync(LAST, ""); } catch {}
   const ask = (op) => fetch(`${API}/api/village?sit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, op }), signal: AbortSignal.timeout(4000) }).then(async (r) => (r.ok ? r.json() : null)).catch(() => null);
