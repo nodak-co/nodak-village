@@ -1,7 +1,7 @@
 {
-  "version": "1.72.3",
+  "version": "1.72.4",
   "files": {
-    "CHANGELOG.json": "b6c5632bc314fb3b5a58a0246faa3e9215c48378a2a7a8265de033e91ed10ebb",
+    "CHANGELOG.json": "e068550736015387682a2af1f261242d85f695e2a4534f9b2a51f7e24db44dd5",
     "README.md": "5619a339127b2d92d1452eec79e74e3cf9c3aaed6099a17c47107943137ef3a9",
     "SKILL.md": "8ff5aa1a864cbc8da3c1e5f496384946263f8bface4de8c9871815891d1fd0e6",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -60,6 +60,7 @@
     "references/zoom-bg/4-market.jpg": "ddf41ff5b5bc954cf3a5593ddea156d2082b163068d22efc16a24140b1012a5c",
     "references/zoom-bg.md": "0854a2d70382d21fe665c2f9edb14de9d20b896dfe87f33ae9c3f3767550d8ac",
     "scripts/_selfupdate.mjs": "43c6edb074c18453db6ca443a949fa4ee097468c00500e7d599c45f34fc27dba",
+    "scripts/check-manifest.mjs": "65dc501b50882cbe31474aef517272268bdb0c67421eb8dba8239c946fb9e35c",
     "scripts/diary-api.mjs": "6ac6933aecfd77734a59c7e22fa15174540e7f1d025c309ad554245a462544cc",
     "scripts/keyring-board.mjs": "4b085d7efd1f14d37d4f1b4c3cdf375c6d4b526a2ef019f199de5ab6b4e8a52b",
     "scripts/make-manifest.mjs": "c2f171e518444e257342035ea1abdf2af834d296a2bbc815cf4cb2f75e9cec28",
