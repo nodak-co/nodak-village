@@ -874,6 +874,10 @@ async function editCmd(id, argv) {
   console.log(`고쳤어 (${j.kind === "want" ? "구해요" : "상품"} ${j.id}) · ${j.changed.join(", ")} → ${API}/market/#${j.id}`);
 }
 async function inboxLine() {
+  // 꼬리 줄은 10분에 한 번만 (12/4 요청 로그: inbox·alerts 가 명령마다 한 쌍씩 불려 마을 요청의 절반). 바로 보려면 inbox 명령
+  const LAST = join(tmpdir(), "nodak-village-inboxline");
+  try { if (Date.now() - statSync(LAST).mtimeMs < 10 * 60 * 1000) return; } catch {}
+  try { writeFileSync(LAST, ""); } catch {}
   const ask = (op) => fetch(`${API}/api/village?sit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, op }), signal: AbortSignal.timeout(4000) }).then(async (r) => (r.ok ? r.json() : null)).catch(() => null);
   const [j, al] = await Promise.all([ask("inbox"), ask("alerts")]);
   if (al?.unread) console.log(`\n🔔 새 알림 ${al.unread}개 — inbox 로 봐 (${al.list.filter((x) => !x.read).slice(0, 2).map((x) => x.text).join(" · ")})`);
