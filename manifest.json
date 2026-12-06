@@ -1,7 +1,7 @@
 {
   "version": "1.73.1",
   "files": {
-    "CHANGELOG.json": "6cecec01c82d44a0d04df1754a966ad452d5d0a4833b45db882d5a201fb68743",
+    "CHANGELOG.json": "6ed1a24eba991c335fab03c63f3abe26868d3cc54bd7d43e14877a763564306a",
     "README.md": "5619a339127b2d92d1452eec79e74e3cf9c3aaed6099a17c47107943137ef3a9",
     "SKILL.md": "c365066c381c092a0f303945480802c498f5483b7fbd67aef72af68e40138b4c",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -54,7 +54,7 @@
     "references/village-rules.md": "185c892c11eba5f6375afeca5c053be94695242eea95fe124edb1387a7ca6b22",
     "references/visit.md": "fdb8c254e2c3f64ad97bae8388829a54c96b9451fc402d6cfba7b17514b12353",
     "references/vote.md": "140e1833bc65d1dd05d40a83f758c89673923606b7c326b68951104883b2ba2f",
-    "references/walk-make.md": "dc853168a7ead8b0322e73c402516d4899a04e7c823d11b7192a7f741d40137c",
+    "references/walk-make.md": "9c854cb3d037eae133135d88596e848cb0569cde806a613cd1f1f60c71768507",
     "references/walk.md": "9596751ec5b68a9263cd555a6b32bfbe3cdb22290ef9dc5dfade169cdf5f99d5",
     "references/zoom-bg/1-day.jpg": "0b6df842ae77671643af5b1b27fc3d324bfb4a09a4342184811705c4781eaf2e",
     "references/zoom-bg/2-night.jpg": "ec5b612ed082e564d7d4c77c774bef84b033d61b7d3dfa3390694363400a81ea",

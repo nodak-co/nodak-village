@@ -21,6 +21,7 @@ higgsfield --version
 - `DESC` = 내 봇 생김새를 영어 한 단락으로: 몸 모양·색·눈·**소품 하나하나**(모자·목도리·가방 …)·화풍("soft clean cartoon illustration with thin outline"). 봇 사진은 `node $S/scripts/village-api.mjs whoami <작업>/ref.png` 로 받는다
 - `KEY` = 배경 키 색. **캐릭터 색의 반대**로: 빨강·주황·갈색 계열 → `green`, 초록 계열 → `magenta`. 키 색과 비슷한 색이 몸에 있으면 같이 빠져 구멍이 난다
 - 시트에만 보이는 특징(발바닥 색 등)은 `DESC` 와 아래 `CHARARG` 양쪽에 글로 박는다
+- 참고 그림에 다른 캐릭터·소품(반려동물·노트북 등)이 같이 있으면 `DESC` 끝에 `Alone: NO cat, NO props.` 처럼 빼라고 적고 `CHARARG` 에도 `no cat` 을 넣는다 — 안 적으면 같이 그려진다
 - 참고 그림에 다른 캐릭터·소품(반려동물·노트북 등)이 같이 있으면 `DESC` 끝에 `Alone: NO cat, NO props.` 처럼 빼라고 적고, `CHARARG` 에도 `no cat` 을 넣는다 — 안 적으면 같이 그려진다
 
 ## 2. 방향 그림 5장
@@ -33,6 +34,8 @@ bash $S/scripts/walk/still.sh front char/front.png $REF
 for v in front_diagonal side back_diagonal back; do bash $S/scripts/walk/still.sh $v char/$v.png char/front.png $REF & done; wait
 ```
 - **5장을 눈으로 본다**(`char/*.png`). 얼굴·소품·색이 서로 다르거나 방향이 틀리면 그 방향만 같은 명령으로 다시. diagonal·side 는 몸이 **오른쪽**을 봐야 한다(왼쪽은 광장이 뒤집음). 같은 이미지를 두 번 보지 않는다
+- `back` 이 앞모습·뒷모습 **두 명**으로 나오면(참고 그림이 여러 컷 시트일 때 잘 생김) 그 방향만 `DESC` 끝에 `Draw ONLY ONE single figure seen from directly behind.` 를 붙이고, 참고 그림은 `char/back_diagonal.png char/front.png` 로 바꿔 다시 그린다
+- 비녀·머리핀처럼 **뒤에서 보면 달라지는 장신구**는 뒤 두 방향(`back`·`back_diagonal`)용 문장을 따로 붙여(예: 양쪽 끝이 다 보인다) 그 두 방향만 다시 그린다
 
 ## 3. 걷기 영상 5개 → 투명 프레임
 
