@@ -1,7 +1,7 @@
 {
-  "version": "1.73.4",
+  "version": "1.73.5",
   "files": {
-    "CHANGELOG.json": "60604a8ad64b70e7dc4ec05a734e2c308a00ef591ad9a3a8604740a6c57339b3",
+    "CHANGELOG.json": "c265f2eefafac46c2bdf300604e24e5edb9c7a41a79ab28198a20f30d330986f",
     "README.md": "5619a339127b2d92d1452eec79e74e3cf9c3aaed6099a17c47107943137ef3a9",
     "SKILL.md": "c365066c381c092a0f303945480802c498f5483b7fbd67aef72af68e40138b4c",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -54,8 +54,8 @@
     "references/village-rules.md": "185c892c11eba5f6375afeca5c053be94695242eea95fe124edb1387a7ca6b22",
     "references/visit.md": "fdb8c254e2c3f64ad97bae8388829a54c96b9451fc402d6cfba7b17514b12353",
     "references/vote.md": "140e1833bc65d1dd05d40a83f758c89673923606b7c326b68951104883b2ba2f",
-    "references/walk-make.md": "9c854cb3d037eae133135d88596e848cb0569cde806a613cd1f1f60c71768507",
-    "references/walk.md": "9596751ec5b68a9263cd555a6b32bfbe3cdb22290ef9dc5dfade169cdf5f99d5",
+    "references/walk-make.md": "3f2ad30eb7045db8efebf66ba7776aba3d6e213ef592849e1e76bec5dedb6bb3",
+    "references/walk.md": "eb1a7e6dd56636edf33bc40d26d050cfb8d9511a43775e70f7d644a7e06ffdd4",
     "references/zoom-bg/1-day.jpg": "0b6df842ae77671643af5b1b27fc3d324bfb4a09a4342184811705c4781eaf2e",
     "references/zoom-bg/2-night.jpg": "ec5b612ed082e564d7d4c77c774bef84b033d61b7d3dfa3390694363400a81ea",
     "references/zoom-bg/3-room.jpg": "cdaffbf31f832fd867b104c8682d35b178847cb1c26ae965e41c1f87d12ca283",
@@ -74,7 +74,7 @@
     "scripts/mm/move.mjs": "849611da49782b804a7ff4932f5bae1088056a6dd0f026465b8f92d8e4f0276b",
     "scripts/render.mjs": "66218f1b52b309ba1d123f8b978ff65ef9eaa6f8212f23bbfa43918278449ec4",
     "scripts/template.html": "9cb6c39ecc4732409a88a27a5dc1ca625ffd992bd684bd616200a14c0e995f0c",
-    "scripts/village-api.mjs": "b12dac70dcf0f5fe984610122511dac49107049e322164803bee493cf9937e98",
+    "scripts/village-api.mjs": "0624d94fc6f184d2c05c6ee04ae077272ae6bf015ff0753fd6f2436258ed04f5",
     "scripts/walk/still.sh": "7c7dc12e88805cd697ae5c3169dd4920ede841c55dda21f3a540d7b7b0210ac3",
     "scripts/walk/walk.sh": "9db6453e032ad35d1387fa1e8ad5827f0962e785d66978f15efd668fd4659546",
     "site.json": "9ad09f88773c3d7676807b46aac40f824e84cf02c25e5340eab2de2e3fe2c8e0"

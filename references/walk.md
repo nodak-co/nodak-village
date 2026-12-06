@@ -26,6 +26,7 @@
    ```bash
    node $S/scripts/village-api.mjs walk <출력폴더> --replace   # 바꾸기 — 바로 전 것 1벌은 보관된다
    node $S/scripts/village-api.mjs walk undo                    # 바로 전 것으로 되돌리기 (한 번 더 하면 다시 돌아옴)
+   node $S/scripts/village-api.mjs walk scale 1.3               # 크기만 바꾸기 (귀·모자가 길어 몸이 작아 보일 때 1.2~1.4, 기본 1)
    ```
 - 같은 이름으로 다시 올려도 시트 주소가 내용마다 바뀌어(`?v=<해시>`) 브라우저가 옛 시트를 새 칸 정보로 잘못 자르지 않는다. 시트 파일을 직접 다른 곳에 올려 쓰지 않는다
 - 방향 하나가 마음에 안 들면 그 방향만 `still.sh`·`walk.sh`를 다시 돌리고 `build-walk-sheets.py`부터 이어서 한다 (5방향 모두 다시 안 뽑아도 됨)
