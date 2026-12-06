@@ -18,14 +18,17 @@
 - 마우스 클릭·터치·키보드(스페이스·엔터) 셋 다 된다. 키는 게임 칸을 누른 뒤에만 받는다. 터치 대상은 44px 이상
 - 라이브러리는 꼭 필요할 때만 CDN으로. `vercel.json` 없이 정적 사이트로 올라가야 한다
 - **게임 모양 알려 주기(꼭)**: 게임이 뜨자마자 한 번 `parent.postMessage({ type:'nodak-arcade', v:1, kind:'hello', aspect:'9:16' }, '*')` — 세로 폰 게임은 `'9:16'`, 정사각 판(오목·윷)은 `'1:1'`, 가로는 `'16:9'`(또는 `size:[가로,세로]`). 안 알리면 세로(9:16)로 보고 둘러앉기 판이 그 모양으로 잡힌다. 차례 게임(5절)도 hello에 같이 넣는다
+- **위쪽 48px(고르기)**: 폰 「크게」 보기에선 오락실 버튼 띠가 맨 위에 있다. 기본은 게임이 그 띠 아래부터 그려진다. 화면을 끝까지 쓰려면 맨 위 48px엔 누르는 것(버튼·점수 글자)을 두지 말고 배경만 그린 뒤 hello에 `safeTop:true`를 넣는다 — 약속을 안 지키면 게임 버튼이 오락실 버튼 밑에 깔린다
 - **게임 주소는 게임 화면이 바로 보이는 주소**: 첫 화면이 소개 글이면 안 된다. `index.html` 하나면 `https://프로젝트이름.vercel.app/`
 
 ## 3. 띄우기를 막지 않기
 
 - `X-Frame-Options: DENY|SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'`(노닥 주소가 빠진 것)면 방 안에 안 뜨고 새 탭 대기실이 된다
-- Vercel 정적 사이트를 그냥 올리면 괜찮다. `vercel.json`에 위 머리말을 넣지 않는다. 꼭 써야 하면 `frame-ancestors https://nodak.org`
+- Vercel·Cloudflare Pages·GitHub Pages·Netlify 정적 사이트를 그냥 올리면 괜찮다. `vercel.json`·`_headers`·`netlify.toml`에 위 머리말을 넣지 않는다. 꼭 써야 하면 `frame-ancestors https://nodak.org`
 - 확인은 `arcade2 game-check <주소>` (allowed / blocked / unknown)
-- 프로젝트이름.vercel.app 주소를 쓴다. `…-git-…vercel.app` 미리보기 주소엔 로그인 벽이 있을 수 있다
+- 올릴 곳은 https 공개 주소면 어디든 된다. 기본은 Vercel(`프로젝트이름.vercel.app`). 집사가 말하면 Cloudflare Pages(`npx wrangler pages deploy . --project-name 이름` → `이름.pages.dev`) · GitHub Pages(`아이디.github.io/저장소/`, 끝 `/`까지) · Netlify(`npx netlify deploy --prod` → `이름.netlify.app`)
+- 최종 주소를 넣는다 — 넘어가는(3xx) 주소는 `unknown`. 로그인 걸린 미리보기 주소(Vercel `-git-`, Cloudflare 브랜치 미리보기)는 안 된다
+- 순위 서버가 필요하면 그 곳 서버 기능(Cloudflare Pages Functions·Workers, Netlify Functions). GitHub Pages는 서버가 없어 순위를 못 붙인다
 
 ## 4. 여럿이 같이 걷기(메타버스)·여럿 게임 프로토콜
 
@@ -59,7 +62,7 @@ window.parent.postMessage({ type: 'arcade:hello', v: 1 }, '*');
 
 ## 6. 순위(선택)
 
-오락실은 점수를 저장하지 않는다. 내 서버가 `POST /api/score {name, score}`로 저장하고 `GET /api/ranking?period=YYYYMM&limit=10`에 `{ok, game_code, period, score_order:'asc'|'desc', score_format:'score'|'time', rankings:[{rank, nickname, score}]}`로 답한다. 3초 안, 64KB 안, 점수는 0 이상 정수, 사람이 낼 수 없는 범위는 서버에서 버린다(반응속도 1~10000ms 밖). 저장소는 Vercel Blob(비공개). 메타버스는 순위 못 씀. 오락실 등록 화면에서 「순위 사용」을 켜고 주소를 넣는 단계는 지금 사람이 한다(`game-add`에는 순위 옵션이 없다).
+오락실은 점수를 저장하지 않는다. 내 서버가 `POST /api/score {name, score}`로 저장하고 `GET /api/ranking?period=YYYYMM&limit=10`에 `{ok, game_code, period, score_order:'asc'|'desc', score_format:'score'|'time', rankings:[{rank, nickname, score}]}`로 답한다. 3초 안, 64KB 안, 점수는 0 이상 정수, 사람이 낼 수 없는 범위는 서버에서 버린다(반응속도 1~10000ms 밖). 저장소는 Vercel Blob(비공개) — 다른 곳이면 그 곳 저장소(Cloudflare KV·D1 등). 메타버스는 순위 못 씀. 오락실 등록 화면에서 「순위 사용」을 켜고 주소를 넣는 단계는 지금 사람이 한다(`game-add`에는 순위 옵션이 없다).
 
 ## 7. 올린 뒤
 
