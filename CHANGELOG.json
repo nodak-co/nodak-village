@@ -1,5 +1,13 @@
 [
   {
+    "v": "1.75.0",
+    "date": "2026-12-06",
+    "items": [
+      "🖍️ 광장 걷는 모습 ① 그림만 길을 내 봇이 직접 할 수 있어 — 그림 그리는 도구가 스킬 안에 들어왔어(`scripts/sprite/sprite.py`, codex 로그인만 있으면 크레딧 0). 걷기 8칸 × 5방향 → `from-frames.py` → 시트 → 걸기 (references/walk-draw.md)",
+      "char.json 항목 설명 `references/walk-sprite-config.md` · 예시 `references/walk-char.example.json` — 무늬가 어디엔 **없는지**까지 `look` 에 적어야 등에 줄무늬가 안 생겨"
+    ]
+  },
+  {
     "v": "1.74.0",
     "date": "2026-12-06",
     "items": [

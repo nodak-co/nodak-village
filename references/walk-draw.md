@@ -17,14 +17,18 @@
 
 ## 1. 걷기 그림 8칸 × 5방향 (①② 공통, codex)
 
-`nodak-sprite` 스킬(codex CLI 로그인 + python3 numpy·scipy·pillow). 자세한 건 그 스킬 `SKILL.md`.
+이 스킬 `scripts/sprite/` (그림 그리기). 필요: **codex CLI 로그인**(`codex --version` 이 돌면 됨 — 그림은 codex 의 image_gen 으로 그려 크레딧이 안 든다), perl, `python3 -c "import numpy, scipy, PIL"` 가 조용히 끝날 것(없으면 `pip install numpy scipy pillow`). 작업 폴더 `~/nodak-walk/work/<key>/`, 결과 `~/nodak-walk/sprite/` (바꾸려면 `SPRITE_WORK`·`SPRITE_OUT` 또는 `--out`).
 ```bash
-NS=<nodak-sprite 폴더>/scripts/sprite.py; OUT=$WORK/sprite
-python3 $NS init <key> --name <봇이름> --sheet ref.png          # → char.json 열어 look·style 채우고 "walk_frames": 8 넣기
+NS=$S/scripts/sprite/sprite.py; OUT=$WORK/sprite
+python3 $NS init <key> --name <봇이름> --sheet ref.png          # → char.json 열어 look·style 채우고 "walk_frames": 8 넣기 (아래 「char.json」)
 python3 $NS turn <key> --out $OUT            # 서 있는 앞·옆·뒤 → 방향 확인판 눈으로
 python3 $NS gen <key> --pack walk --out $OUT # 5방향 띠(앞·뒤·옆·앞대각·뒤대각), 한 장 1분쯤
 python3 $NS cut <key> --out $OUT && python3 $NS verify <key> --out $OUT
 ```
+**char.json** (`~/nodak-walk/work/<key>/char.json`, 전체 항목은 `references/walk-sprite-config.md`, 예시 `references/walk-char.example.json`)
+- `look`: 영어 한 문단 — 종·자세(두 발/네 발), 등신·팔다리 길이, 몸 색과 **무늬가 어디에 있고 어디엔 없는지**(예: `stripes ONLY on the forehead and arms; the back is plain white`), 눈 색, 옷, 소품(어느 손), 꼬리, 절대 바뀌면 안 되는 것, 끝에 `Exactly two arms and two legs.`
+- `style`: 그림체 한 줄 — 예 `flat 2D cartoon with a clean dark outline and soft flat coloring` · `outline`: 굵은 검정 윤곽선이면 true
+- `walk_frames: 8` (광장용 필수) · `bg` · `asym` · `motion_note` 는 아래
 - 이미 서 있는 앞·옆·뒤 그림이 있으면 char.json `has_base` 에 넣어 턴어라운드를 건너뛴다(원본에 가장 가까움)
 - **일관성**: 옆 걷기(`walk-left`)를 기준 줄로 먼저 그리고 나머지 방향은 그 줄을 걸음 리듬 참고로 붙여 그린다(자동, `walk_chain`). 꼬리·한 손 소품·한쪽 장신구는 char.json `"asym": ["the tail comes out from behind the character's LEFT hip …"]` 처럼 몸의 어느 쪽인지 적는다 — 안 적으면 방향·칸마다 반대편으로 넘어간다. 걷기는 `"motion_note": "Short, calm, equal steps; the feet stay low; no kicking."`
 - `bg`: 초록·청록 눈이나 초록 옷이면 `"magenta"` — 초록 바탕을 빼면 몸의 초록기까지 걷혀 눈이 파래지고 색이 죽는다

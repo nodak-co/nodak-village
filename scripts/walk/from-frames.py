@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""그림만으로 만든 걷기 칸(nodak-sprite 결과) → 광장 걷는 모습 캐릭터 폴더 (영상 없이, 크레딧 0)
+"""그림만으로 만든 걷기 칸(scripts/sprite 결과) → 광장 걷는 모습 캐릭터 폴더 (영상 없이, 크레딧 0)
 
   python3 from-frames.py <칸폴더> <캐릭터폴더> [--cycle 0.9] [--seed KEY]
 
-<칸폴더> = nodak-sprite 의 anim/<key>/ (walk-front-0.png …, walk-left-*, walk-back-*, walk-fdiag-*, walk-bdiag-*)
+<칸폴더> = scripts/sprite 결과 폴더의 anim/<key>/ (walk-front-0.png …, walk-left-*, walk-back-*, walk-fdiag-*, walk-bdiag-*)
   방향 이름 대응: front→front · fdiag→front_diagonal · left→side · bdiag→back_diagonal · back→back
-  nodak-sprite 옆·대각은 왼쪽을 보므로 좌우로 뒤집어 오른쪽을 보게 넣는다 (광장이 왼쪽은 다시 뒤집어 씀)
+  scripts/sprite 옆·대각은 왼쪽을 보므로 좌우로 뒤집어 오른쪽을 보게 넣는다 (광장이 왼쪽은 다시 뒤집어 씀)
   대각(fdiag·bdiag)이 없으면 front·back 칸을 대신 넣고 그렇다고 찍는다
 결과: <캐릭터폴더>/w-<방향>/loop/<방향>-walk.strip.png + .strip.json → build-walk-sheets.py 가 그대로 읽는다
 --cycle = 걷기 한 바퀴 초 (기본 0.9). 칸 수에 맞춰 fps 를 정한다 (4칸이면 4.4fps, 24칸이면 26.7fps)
@@ -42,7 +42,7 @@ def main():
         if flip: fr = [ImageOps.mirror(f) for f in fr]
         w = max(f.width for f in fr); h = max(f.height for f in fr)
         cells = []
-        for f in fr:  # nodak-sprite 칸은 이미 같은 캔버스·같은 발끝 줄 — 크기가 다르면 아래 가운데에 맞춘다
+        for f in fr:  # scripts/sprite 칸은 이미 같은 캔버스·같은 발끝 줄 — 크기가 다르면 아래 가운데에 맞춘다
             c = Image.new('RGBA', (w, h)); c.alpha_composite(f, ((w - f.width) // 2, h - f.height)); cells.append(c)
         loop = root / f'w-{v}' / 'loop'; loop.mkdir(parents=True, exist_ok=True)
         st = Image.new('RGBA', (w * len(cells), h))

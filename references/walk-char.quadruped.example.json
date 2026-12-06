@@ -1,0 +1,17 @@
+{
+  "key": "puppy",
+  "name": "네 발 예시(강아지)",
+  "stance": "quadruped",
+  "sheet": [
+    "/path/to/sheet.png"
+  ],
+  "look": "A small puppy that walks on all four legs like a real dog (it never stands upright on two legs). Round head about half of its height, short legs, small chubby body. Light brown fur with a white chest patch and white paws. Big round dark-brown eyes with one white highlight, black nose, floppy ears that hang down. Wears a red bandana tied around the neck (knot at the front). Short curled tail. No other clothes or accessories. Never change: the floppy ears, the red bandana, the white paws. Exactly four legs.",
+  "style": "hand-drawn colored-pencil illustration, visible pencil strokes, thin soft pencil-line contour, drawn directly on the flat background color (NO paper texture, NO paper color)",
+  "outline": false,
+  "has_base": null,
+  "bg": "auto",
+  "height": 320,
+  "tolerance": {
+    "spill": 200
+  }
+}

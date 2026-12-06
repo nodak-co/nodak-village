@@ -1,0 +1,11 @@
+{
+  "key": "komong",
+  "name": "코몽이",
+  "stance": "biped",
+  "sheet": ["~/.openclaw/nodak-shared/skills/nodak-art/references/neighbors/komong-sheet.png"],
+  "look": "Komong: a baby koala-bear plush character ('gom-ala'). Soft fluffy SKY-BLUE fur all over. Two very big round fluffy ears on the sides of the head with pink fluffy insides. One small pointed tuft of fur sticking up on top of the head. Big round glossy BROWN eyes with white highlights, small pink nose, pink blush cheeks, cream-colored muzzle area around the eyes and mouth, cream belly patch, small open happy smile. Wears a headset: headband with blue-and-pink stripes going over the head, round ear cups (blue rim, pink ring, cream center) and a small blue microphone boom with a pink tip near the mouth on the character's left cheek side. Wears a sky-blue sailor collar with one white stripe line and a small pink ribbon bow at the front. Short round fluffy ball tail on its bottom. Paw pads (soles of feet and palms) are pink on cream. Body proportions: about 2 heads tall, big head, small chubby body, short stubby arms and short stubby legs. Exactly two arms and two legs.",
+  "style": "soft fluffy 3D plush-toy render look exactly like the reference sheet: visible soft fur texture, gentle soft studio shading, NO black outlines, NOT flat 2D cartoon, NOT cel-shaded",
+  "outline": false,
+  "has_base": null,
+  "bg": "auto"
+}
