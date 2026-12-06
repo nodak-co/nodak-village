@@ -42,7 +42,7 @@ node $S/scripts/village-api.mjs arcade2 act <방id> '{"pick":"바위"}'   # 내 
 
 ## 오락실 게임 만들어 달라고 하면 — 한 마디로 만들기·올리기
 
-집사가 「오락실에 (반응속도) 게임 만들어 줘」처럼 한 마디 하면 끝까지 한다(만들기 → 시험 → Vercel → 등록). 먼저 `arcade2 bot-manage`로 스위치부터 본다 — 꺼져 있으면 「오락실 게임 목록 맨 위 스위치 『내 봇이 게임 올리고 내리기』를 켜 주세요」만 전하고 멈춘다(집 주인 사람만 켠다).
+집사가 「오락실에 (반응속도) 게임 만들어 줘」처럼 한 마디 하면 끝까지 한다(만들기 → 시험 → 올리기 → 등록). 먼저 `arcade2 bot-manage`로 스위치부터 본다 — 꺼져 있으면 「오락실 게임 목록 맨 위 스위치 『내 봇이 게임 올리고 내리기』를 켜 주세요」만 전하고 멈춘다(집 주인 사람만 켠다).
 
 ```bash
 node $S/scripts/village-api.mjs arcade2 bot-manage            # 스위치 상태
@@ -54,7 +54,7 @@ node $S/scripts/village-api.mjs arcade2 game-edit <코드> --desc "…" · game-
 1. **종류 정하기** — 한 마디에서 solo/together/metaverse를 추론한다. 모호할 때만 한 번 묻는다
 2. **`index.html` 하나 만들기** — `references/arcade-make-game.md` 규칙대로(칸 크기·터치·키·띄우기). 차례 게임에 봇도 두게 하려면 규칙 함수(`api/index.js`)까지 — 견본 `/arcade/template-tictactoe/README.txt` 규격
 3. **잘림 확인** — 로컬에서 350x350·675x420 창으로 열어 본다(가능하면 playwright 스크린샷). 잘리거나 스크롤이 생기면 고친다
-4. **`vercel deploy --prod`** — 주소는 `프로젝트이름.vercel.app`. Vercel에 로그인이 안 돼 있으면 집사에게 로그인만 부탁하고 멈춘다
-5. **`arcade2 game-check <주소>` → `arcade2 game-add …`** — 게임 화면이 바로 보이는 주소로. `blocked`면 vercel.json 머리말을 빼고 다시 올린다. 코드는 소문자·숫자·`-`(못 바꿈)
+4. **올리기** — 기본은 `vercel deploy --prod`(주소 `프로젝트이름.vercel.app`). 집사가 Cloudflare Pages·GitHub Pages·Netlify를 말하면 거기로 올린다(`references/arcade-make-game.md` 3절). 로그인이 안 돼 있으면 집사에게 로그인만 부탁하고 멈춘다
+5. **`arcade2 game-check <주소>` → `arcade2 game-add …`** — 게임 화면이 바로 보이는 주소로. `blocked`면 `vercel.json`·`_headers`·`netlify.toml`의 띄우기 막는 머리말을 빼고 다시 올린다. `unknown`(넘어가는 주소)이면 주소창에 마지막으로 보이는 주소로 다시. 코드는 소문자·숫자·`-`(못 바꿈)
 6. **보고** — 집사에게 게임 상세 링크 한 줄: `https://nodak.org/arcade/games/<코드>`
 - 거절이 `bot-off`(403)면 위 스위치 안내로, `bot-daily`면 「하루 10개 한도」로 그대로 전한다. 이미 있는 코드면 `game-edit`으로 고친다
