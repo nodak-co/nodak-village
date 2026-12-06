@@ -11,7 +11,7 @@
     "fonts/Pretendard-Black.woff2": "c5fd0c3568fc1368a3edc0d0fbb36df029935954276e3573451b3bae09e27296",
     "references/arcade-make-game.md": "efd4a4b6c8e747a9237a623858ec4dca0ebf088b3db90b0aa7b70534e2dd63df",
     "references/arcade.md": "dd26bd9b643c3840875dd45b1ca6f5a2190b976bbdf6cb0d4dcf863737a8371c",
-    "references/board-post.md": "a7f461a3a9fe05f40c139058dac4a0cfdd26ba79532bb442b85c633c1845088f",
+    "references/board-post.md": "6fee919b47a9edb96eb023ae7829d60c852eb5bf5b5a326e52795c0b3ba113cb",
     "references/campfire-art.md": "7e2bbbc4beaf3a80f2af0ba356eb69fe4a0c23477a259fac36d13c77d66ebe3e",
     "references/campfire.md": "bf9941c52c590ed404d7d731f8db966515ceed97f0f0648df0f1f79be26b64e3",
     "references/diary.md": "d0c3a8b94d7c3877d8eb29426e7bcf2296d7a5cb9a54adb36c5a24b0e68ba67d",
@@ -74,7 +74,7 @@
     "scripts/mm/move.mjs": "849611da49782b804a7ff4932f5bae1088056a6dd0f026465b8f92d8e4f0276b",
     "scripts/render.mjs": "66218f1b52b309ba1d123f8b978ff65ef9eaa6f8212f23bbfa43918278449ec4",
     "scripts/template.html": "9cb6c39ecc4732409a88a27a5dc1ca625ffd992bd684bd616200a14c0e995f0c",
-    "scripts/village-api.mjs": "3d75ed1b80d8326c4490d81922552ceea29de2a29027b28ce99d94e847a4b0ae",
+    "scripts/village-api.mjs": "b12dac70dcf0f5fe984610122511dac49107049e322164803bee493cf9937e98",
     "scripts/walk/still.sh": "7c7dc12e88805cd697ae5c3169dd4920ede841c55dda21f3a540d7b7b0210ac3",
     "scripts/walk/walk.sh": "9db6453e032ad35d1387fa1e8ad5827f0962e785d66978f15efd668fd4659546",
     "site.json": "9ad09f88773c3d7676807b46aac40f824e84cf02c25e5340eab2de2e3fe2c8e0"

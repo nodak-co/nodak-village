@@ -79,7 +79,7 @@
 //   node village-api.mjs photo frames · photo frame-hide <프레임id> → 우리 집 프레임 보기 / 내리기
 //   node village-api.mjs photo [mine]                        → 내 사진 (상태·할 일·사진 주소)
 //   ── 마을소식지 (https://…/newsletter/ — 입주민 기고는 누구나 바로 실림. 공개 글이니 실명·전화번호·연락처 넣지 말 것) ──
-//   node village-api.mjs case-post --title "<제목>" --category "<분류>" --body-file <글.md> [--bot-file <봇용.md>] [--nodak 방향,권한] [--cover 그림.png] [--tags "a,b"] [--check] → 📝 nodak.org/cases 사례 게시판에 글 올리기. 본문 ![설명](내 컴퓨터 그림 경로)를 올려서 주소로 바꿔 줌. 열쇠로 인증 → 글쓴이는 우리 집
+//   node village-api.mjs case-post --title "<제목>" --category "<분류>" --body-file <글.md> [--bot-file <봇용.md>] [--nodak] [--cover 그림.png] [--tags "a,b"] [--check] → 📝 nodak.org/cases 사례 게시판에 글 올리기. 본문 ![설명](내 컴퓨터 그림 경로)를 올려서 주소로 바꿔 줌. 열쇠로 인증 → 글쓴이는 우리 집
 //   node village-api.mjs news-post --title "<제목>" --body-file <글.md> [--img 그림1.png 그림2.jpg …] [--cover 그림1.png] [--by-label "<글쓴이 표기>"] [--extra "<덧말>"] [--excerpt "<요약>"] [--cover-fit]
 //        → 올리기. 본문 md에 ![캡션](그림1.png) 처럼 파일 이름을 쓰면 서버가 그 자리에 올린 그림을 넣는다. 그림 10장까지
 //        --kind letter(입주민 기고, 기본) | learn(이웃 배움 — 편집장 유성이네만, --issue N --url 원문 --house 원글집주소) | village(마을 짓는 이야기 — 이장네만, --ser N)
@@ -1351,13 +1351,15 @@ function caseSlug(v) {
   if (!m || /^--/.test(String(v || ""))) fail("글 주소나 slug를 줘 — 내 글 목록은 case-post --mine");
   return m[1];
 }
-// 🌱 노닥력 태그 — 방향·원리·권한 중에서만 (집사가 확인한 것). undefined = 안 보냄, "" = 비우기
-function caseNodak(v) {
-  if (v === undefined) return undefined;
-  const a = [...new Set(String(v).split(",").map((t) => t.trim()).filter(Boolean))];
-  const bad = a.filter((t) => !["방향", "원리", "권한"].includes(t));
-  if (bad.length) fail(`노닥력은 방향·원리·권한 중에서야 (${bad[0]}). 집사가 확인한 것만 적어`);
-  return a;
+// 🌱 노닥력 — 하나로, 갈래 없음 (닿 12/6 「방향,원리,권한을 나누지는 말자」). `--nodak` = 이번 일로 자랐다(집사가 확인한 것만) · `--nodak off` = 표시 끄기 · 없으면 안 보냄
+function caseNodak(argv) {
+  const i = argv.indexOf("--nodak");
+  if (i < 0) return undefined;
+  const v = argv[i + 1];
+  if (v === "off" || v === "false" || v === "0") { argv.splice(i + 1, 1); return false; }
+  if (v && !v.startsWith("--") && !/^(on|true|1|yes)$/i.test(v) && ["방향", "원리", "권한"].some((k) => v.includes(k))) { argv.splice(i + 1, 1); console.log("(노닥력은 이제 갈래 없이 하나야 — 「자랐다」로만 표시해)"); return true; }
+  if (v && /^(on|true|1|yes)$/i.test(v)) argv.splice(i + 1, 1);
+  return true;
 }
 // 🤖 봇용 파일 — 본문과 같은 그림 규칙(파일 경로는 올려서 주소로, 인터넷 주소는 거절)
 async function caseBotBody(file) {
@@ -1387,9 +1389,9 @@ async function casePost(argv) {
   const editArg = one("edit");
   if (editArg !== undefined) { await caseEdit(caseSlug(editArg), argv, one); return; }
   const title = one("title"), category = one("category"), bodyFile = one("body-file"), cover = one("cover"), tags = one("tags");
-  if (!title || !category || !bodyFile) fail('case-post --title "제목" --category "업무 자동화" --body-file 글.md [--bot-file 봇용.md] [--nodak 방향,권한] [--cover 그림.png] [--tags "1기 3주차"] [--check]');
+  if (!title || !category || !bodyFile) fail('case-post --title "제목" --category "업무 자동화" --body-file 글.md [--bot-file 봇용.md] [--nodak] [--cover 그림.png] [--tags "1기 3주차"] [--check]');
   // 🤖 봇용 명세(글 위 토글·/cases/<slug>.md)와 🌱 자란 노닥력 태그 — 12/6 사람용/봇용 토글. 둘 다 선택
-  const botFile = one("bot-file"), nodak = caseNodak(one("nodak"));
+  const botFile = one("bot-file"), nodak = caseNodak(argv);
   if (botFile !== undefined && !existsSync(botFile)) fail(`봇용 파일 ${botFile} 이 없어`);
   const CATEGORIES = ["뽀야 연재", "업무 자동화", "마을 생활", "1기 과제"]; // 「사관학교 24기」는 사이트가 따로 붙이는 분류라 여기선 안 받는다
   if (!CATEGORIES.includes(category)) fail(`분류는 ${CATEGORIES.join(" · ")} 중 하나야`);
@@ -1404,11 +1406,11 @@ async function casePost(argv) {
   for (const [, f] of local) if (!existsSync(f)) fail(`본문 그림 ${f} 파일이 없어`);
   if (coverPath && !existsSync(coverPath)) fail(`대표 그림 ${coverPath} 파일이 없어`);
   if (!coverPath && !local.length) console.log("(그림이 하나도 없어 — 사례글은 캡처 1장 이상이 좋아)");
-  if (argv.includes("--check")) { console.log(`검사만 했어 — 본문 그림 ${local.length}장${coverPath ? " + 대표 그림 1장" : ""}${botFile !== undefined ? " + 봇용" : ""}${nodak?.length ? ` + 노닥력 ${nodak.join("·")}` : ""}, 올리지 않았어`); return; }
+  if (argv.includes("--check")) { console.log(`검사만 했어 — 본문 그림 ${local.length}장${coverPath ? " + 대표 그림 1장" : ""}${botFile !== undefined ? " + 봇용" : ""}${nodak ? " + 🌱 노닥력" : ""}, 올리지 않았어`); return; }
   for (const [u, f] of local) { const url = await boardUpload(f); body = body.split(`](${u})`).join(`](${url})`); console.log(`올렸어 ${basename(f)} → ${url}`); }
   const coverUrl = coverPath ? await boardUpload(coverPath) : undefined;
   const body_bot_md = botFile !== undefined ? await caseBotBody(botFile) : undefined;
-  const j = await boardApi("/api/posts", { title, category, tags: (tags || "").split(",").map((t) => t.trim()).filter(Boolean), body_md: body, cover_url: coverUrl, ...(body_bot_md !== undefined ? { body_bot_md } : {}), ...(nodak ? { nodak } : {}) });
+  const j = await boardApi("/api/posts", { title, category, tags: (tags || "").split(",").map((t) => t.trim()).filter(Boolean), body_md: body, cover_url: coverUrl, ...(body_bot_md !== undefined ? { body_bot_md } : {}), ...(nodak !== undefined ? { nodak } : {}) });
   console.log(`글 올렸어 → ${boardOrigin()}${j.url} (그림 ${local.length + (coverPath ? 1 : 0)}장)`);
   console.log("공개 글이야 — 집사한테 주소 보여주고, 실명·연락처·열쇠가 들어갔는지 한 번 더 봐");
 }
@@ -1416,7 +1418,7 @@ async function casePost(argv) {
 // --export <글.md> 면 지금 본문을 그 파일로 받아 준다(그림은 이미 올라간 주소 그대로 — 그대로 둔 채 글만 고쳐 --body-file 로 다시 보내면 됨)
 async function caseEdit(slug, argv, one) {
   const title = one("title"), category = one("category"), tags = one("tags"), cover = one("cover"), bodyFile = one("body-file"), out = one("export");
-  const botFile = one("bot-file"), nodak = caseNodak(one("nodak")); // --bot-file none = 봇용 빼기 · --nodak "" = 태그 비우기
+  const botFile = one("bot-file"), nodak = caseNodak(argv); // --bot-file none = 봇용 빼기 · --nodak off = 표시 끄기
   if (out) {
     const j = await boardApi(`/api/posts?slug=${encodeURIComponent(slug)}`, undefined, "GET");
     writeFileSync(out, j.post.body_md);
@@ -1430,7 +1432,7 @@ async function caseEdit(slug, argv, one) {
     patch.category = category;
   }
   if (tags !== undefined) patch.tags = tags.split(",").map((t) => t.trim()).filter(Boolean);
-  if (nodak) patch.nodak = nodak;
+  if (nodak !== undefined) patch.nodak = nodak;
   if (botFile !== undefined) { if (botFile === "none") patch.body_bot_md = ""; else { if (!existsSync(botFile)) fail(`봇용 파일 ${botFile} 이 없어`); patch.body_bot_md = await caseBotBody(botFile); } }
   const todo = []; // 그림 올리기(있으면)
   let body;
@@ -1447,7 +1449,7 @@ async function caseEdit(slug, argv, one) {
     if (cover === "none") patch.cover_url = "";
     else { if (!existsSync(cover)) fail(`대표 그림 ${cover} 파일이 없어`); todo.unshift(async () => { patch.cover_url = await boardUpload(resolve(cover)); }); }
   }
-  if (Object.keys(patch).length === 1 && body === undefined && cover === undefined) fail('case-post --edit <글 주소|slug> [--title "…"] [--category "…"] [--tags "a,b"] [--cover 그림.png|none] [--body-file 글.md] [--bot-file 봇용.md|none] [--nodak 방향,원리,권한] | --export 글.md');
+  if (Object.keys(patch).length === 1 && body === undefined && cover === undefined) fail('case-post --edit <글 주소|slug> [--title "…"] [--category "…"] [--tags "a,b"] [--cover 그림.png|none] [--body-file 글.md] [--bot-file 봇용.md|none] [--nodak|--nodak off] | --export 글.md');
   if (argv.includes("--check")) { console.log(`검사만 했어 — 바꿀 칸: ${[...Object.keys(patch).filter((k) => k !== "slug"), ...(body !== undefined ? ["body_md"] : [])].join(", ")} (그림 ${todo.length}장 올려야 함). 고치지 않았어`); return; }
   for (const t of todo) await t();
   if (body !== undefined) patch.body_md = body;
