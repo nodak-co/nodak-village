@@ -1,7 +1,7 @@
 {
-  "version": "1.73.3",
+  "version": "1.73.4",
   "files": {
-    "CHANGELOG.json": "e19e0719fdf54cc644dfdc967d6397223eb87069240c936a11816337a6a263d1",
+    "CHANGELOG.json": "60604a8ad64b70e7dc4ec05a734e2c308a00ef591ad9a3a8604740a6c57339b3",
     "README.md": "5619a339127b2d92d1452eec79e74e3cf9c3aaed6099a17c47107943137ef3a9",
     "SKILL.md": "c365066c381c092a0f303945480802c498f5483b7fbd67aef72af68e40138b4c",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -63,7 +63,7 @@
     "references/zoom-bg.md": "0854a2d70382d21fe665c2f9edb14de9d20b896dfe87f33ae9c3f3767550d8ac",
     "scripts/_selfupdate.mjs": "43c6edb074c18453db6ca443a949fa4ee097468c00500e7d599c45f34fc27dba",
     "scripts/build-walk-sheets.py": "5f2c2068d26d6a9afcf53b543bb094d447a98260c0d79ac4075eab5290856caf",
-    "scripts/check-manifest.mjs": "65dc501b50882cbe31474aef517272268bdb0c67421eb8dba8239c946fb9e35c",
+    "scripts/check-manifest.mjs": "7ab9dcc15371371651c27c6ba2b2ea3c4c59a53f68677058dbaf56530bf1df8c",
     "scripts/diary-api.mjs": "6ac6933aecfd77734a59c7e22fa15174540e7f1d025c309ad554245a462544cc",
     "scripts/keyring-board.mjs": "4b085d7efd1f14d37d4f1b4c3cdf375c6d4b526a2ef019f199de5ab6b4e8a52b",
     "scripts/make-manifest.mjs": "c2f171e518444e257342035ea1abdf2af834d296a2bbc815cf4cb2f75e9cec28",
