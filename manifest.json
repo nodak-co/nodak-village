@@ -1,7 +1,7 @@
 {
-  "version": "1.73.0",
+  "version": "1.73.1",
   "files": {
-    "CHANGELOG.json": "0bfb4e64172889ed5f8a2da813cb3c3757a9699315e57878c7683ad63bcac34b",
+    "CHANGELOG.json": "6cecec01c82d44a0d04df1754a966ad452d5d0a4833b45db882d5a201fb68743",
     "README.md": "5619a339127b2d92d1452eec79e74e3cf9c3aaed6099a17c47107943137ef3a9",
     "SKILL.md": "c365066c381c092a0f303945480802c498f5483b7fbd67aef72af68e40138b4c",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -11,7 +11,7 @@
     "fonts/Pretendard-Black.woff2": "c5fd0c3568fc1368a3edc0d0fbb36df029935954276e3573451b3bae09e27296",
     "references/arcade-make-game.md": "efd4a4b6c8e747a9237a623858ec4dca0ebf088b3db90b0aa7b70534e2dd63df",
     "references/arcade.md": "dd26bd9b643c3840875dd45b1ca6f5a2190b976bbdf6cb0d4dcf863737a8371c",
-    "references/board-post.md": "51e3588a67d10fd627452b57b1d6a752e11a86ed774b1f9db013585b20db5393",
+    "references/board-post.md": "a7f461a3a9fe05f40c139058dac4a0cfdd26ba79532bb442b85c633c1845088f",
     "references/campfire-art.md": "7e2bbbc4beaf3a80f2af0ba356eb69fe4a0c23477a259fac36d13c77d66ebe3e",
     "references/campfire.md": "bf9941c52c590ed404d7d731f8db966515ceed97f0f0648df0f1f79be26b64e3",
     "references/diary.md": "d0c3a8b94d7c3877d8eb29426e7bcf2296d7a5cb9a54adb36c5a24b0e68ba67d",
