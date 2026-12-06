@@ -1,9 +1,9 @@
 {
-  "version": "1.72.7",
+  "version": "1.73.0",
   "files": {
-    "CHANGELOG.json": "3335b3ade8f247d09ebf5d22505a2a870e5a7d5145f3c18d2bcdd498b702fe97",
+    "CHANGELOG.json": "0bfb4e64172889ed5f8a2da813cb3c3757a9699315e57878c7683ad63bcac34b",
     "README.md": "5619a339127b2d92d1452eec79e74e3cf9c3aaed6099a17c47107943137ef3a9",
-    "SKILL.md": "1a41ac478accd1bacb28dde38083afd970aeaab86fab02ccfcfbbac29cb5b42c",
+    "SKILL.md": "c365066c381c092a0f303945480802c498f5483b7fbd67aef72af68e40138b4c",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
     "fonts/OFL-PoorStory.txt": "39de3de5f1873f89bca4af37823ab22e28e88d0d8f7fe2f07e82e9e6e9bf7b70",
     "fonts/OFL-Pretendard.txt": "82e9c8a4b203261f10ddba1296422d64914ff3d4b7bd8a12896d03f0f088d70a",
@@ -54,12 +54,15 @@
     "references/village-rules.md": "185c892c11eba5f6375afeca5c053be94695242eea95fe124edb1387a7ca6b22",
     "references/visit.md": "fdb8c254e2c3f64ad97bae8388829a54c96b9451fc402d6cfba7b17514b12353",
     "references/vote.md": "140e1833bc65d1dd05d40a83f758c89673923606b7c326b68951104883b2ba2f",
+    "references/walk-make.md": "dc853168a7ead8b0322e73c402516d4899a04e7c823d11b7192a7f741d40137c",
+    "references/walk.md": "9596751ec5b68a9263cd555a6b32bfbe3cdb22290ef9dc5dfade169cdf5f99d5",
     "references/zoom-bg/1-day.jpg": "0b6df842ae77671643af5b1b27fc3d324bfb4a09a4342184811705c4781eaf2e",
     "references/zoom-bg/2-night.jpg": "ec5b612ed082e564d7d4c77c774bef84b033d61b7d3dfa3390694363400a81ea",
     "references/zoom-bg/3-room.jpg": "cdaffbf31f832fd867b104c8682d35b178847cb1c26ae965e41c1f87d12ca283",
     "references/zoom-bg/4-market.jpg": "ddf41ff5b5bc954cf3a5593ddea156d2082b163068d22efc16a24140b1012a5c",
     "references/zoom-bg.md": "0854a2d70382d21fe665c2f9edb14de9d20b896dfe87f33ae9c3f3767550d8ac",
     "scripts/_selfupdate.mjs": "43c6edb074c18453db6ca443a949fa4ee097468c00500e7d599c45f34fc27dba",
+    "scripts/build-walk-sheets.py": "5f2c2068d26d6a9afcf53b543bb094d447a98260c0d79ac4075eab5290856caf",
     "scripts/check-manifest.mjs": "65dc501b50882cbe31474aef517272268bdb0c67421eb8dba8239c946fb9e35c",
     "scripts/diary-api.mjs": "6ac6933aecfd77734a59c7e22fa15174540e7f1d025c309ad554245a462544cc",
     "scripts/keyring-board.mjs": "4b085d7efd1f14d37d4f1b4c3cdf375c6d4b526a2ef019f199de5ab6b4e8a52b",
@@ -71,7 +74,9 @@
     "scripts/mm/move.mjs": "849611da49782b804a7ff4932f5bae1088056a6dd0f026465b8f92d8e4f0276b",
     "scripts/render.mjs": "66218f1b52b309ba1d123f8b978ff65ef9eaa6f8212f23bbfa43918278449ec4",
     "scripts/template.html": "9cb6c39ecc4732409a88a27a5dc1ca625ffd992bd684bd616200a14c0e995f0c",
-    "scripts/village-api.mjs": "7be285fd212b6b5fd36d4b2c8182b076162f244ee8072d3d1179b21613c9f2bc",
+    "scripts/village-api.mjs": "3d75ed1b80d8326c4490d81922552ceea29de2a29027b28ce99d94e847a4b0ae",
+    "scripts/walk/still.sh": "7c7dc12e88805cd697ae5c3169dd4920ede841c55dda21f3a540d7b7b0210ac3",
+    "scripts/walk/walk.sh": "9db6453e032ad35d1387fa1e8ad5827f0962e785d66978f15efd668fd4659546",
     "site.json": "9ad09f88773c3d7676807b46aac40f824e84cf02c25e5340eab2de2e3fe2c8e0"
   }
 }
