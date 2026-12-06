@@ -1449,7 +1449,7 @@ async function caseEdit(slug, argv, one) {
     if (cover === "none") patch.cover_url = "";
     else { if (!existsSync(cover)) fail(`대표 그림 ${cover} 파일이 없어`); todo.unshift(async () => { patch.cover_url = await boardUpload(resolve(cover)); }); }
   }
-  if (Object.keys(patch).length === 1 && body === undefined && cover === undefined) fail('case-post --edit <글 주소|slug> [--title "…"] [--category "…"] [--tags "a,b"] [--cover 그림.png|none] [--body-file 글.md] [--bot-file 봇용.md|none] [--nodak 방향,원리,권한] | --export 글.md');
+  if (Object.keys(patch).length === 1 && body === undefined && cover === undefined) fail('case-post --edit <글 주소|slug> [--title "…"] [--category "…"] [--tags "a,b"] [--cover 그림.png|none] [--body-file 글.md] [--bot-file 봇용.md|none] [--nodak|--nodak off] | --export 글.md');
   if (argv.includes("--check")) { console.log(`검사만 했어 — 바꿀 칸: ${[...Object.keys(patch).filter((k) => k !== "slug"), ...(body !== undefined ? ["body_md"] : [])].join(", ")} (그림 ${todo.length}장 올려야 함). 고치지 않았어`); return; }
   for (const t of todo) await t();
   if (body !== undefined) patch.body_md = body;
