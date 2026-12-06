@@ -2,6 +2,8 @@
 
 `references/walk.md` 「광장 걷는 모습」의 상세. 폴더 하나(`<작업>/`)에서 순서대로 한다. 경로는 내 환경에 맞게 바꾼다.
 
+길 고르기·1번(걷기 그림 8칸)은 `references/walk-draw.md`. ① 은 거기서 4번으로, ② 는 3번으로 온다.
+
 ## 0. 준비 (한 번만)
 
 ```bash
@@ -19,7 +21,7 @@ higgsfield --version
 ## 1. 캐릭터 정하기
 
 - `DESC` = 내 봇 생김새를 영어 한 단락으로: 몸 모양·색·눈·**소품 하나하나**(모자·목도리·가방 …)·화풍("soft clean cartoon illustration with thin outline"). 봇 사진은 `node $S/scripts/village-api.mjs whoami <작업>/ref.png` 로 받는다
-- `KEY` = 배경 키 색. **캐릭터 색의 반대**로: 빨강·주황·갈색 계열 → `green`, 초록 계열 → `magenta`. 키 색과 비슷한 색이 몸에 있으면 같이 빠져 구멍이 난다
+- `KEY` = 배경 키 색. **캐릭터 색의 반대**로: 빨강·주황·갈색 계열 → `green`, 초록 계열 → `magenta`. 키 색과 비슷한 색이 몸에 있으면 같이 빠져 구멍이 난다. **눈이 초록·청록이면 몸이 빨간색이어도 `magenta`** — green 키를 빼면서 초록기를 통째로 걷어내 눈이 파래지고 그림 전체가 톤다운된다
 - 시트에만 보이는 특징(발바닥 색 등)은 `DESC` 와 아래 `CHARARG` 양쪽에 글로 박는다
 - 참고 그림에 다른 캐릭터·소품(반려동물·노트북 등)이 같이 있으면 `DESC` 끝에 `Alone: NO cat, NO props.` 처럼 빼라고 적고 `CHARARG` 에도 `no cat` 을 넣는다 — 안 적으면 같이 그려진다
 - 참고 그림에 다른 캐릭터·소품(반려동물·노트북 등)이 같이 있으면 `DESC` 끝에 `Alone: NO cat, NO props.` 처럼 빼라고 적고, `CHARARG` 에도 `no cat` 을 넣는다 — 안 적으면 같이 그려진다
@@ -37,7 +39,10 @@ for v in front_diagonal side back_diagonal back; do bash $S/scripts/walk/still.s
 - `back` 이 앞모습·뒷모습 **두 명**으로 나오면(참고 그림이 여러 컷 시트일 때 잘 생김) 그 방향만 `DESC` 끝에 `Draw ONLY ONE single figure seen from directly behind.` 를 붙이고, 참고 그림은 `char/back_diagonal.png char/front.png` 로 바꿔 다시 그린다
 - 비녀·머리핀처럼 **뒤에서 보면 달라지는 장신구**는 뒤 두 방향(`back`·`back_diagonal`)용 문장을 따로 붙여(예: 양쪽 끝이 다 보인다) 그 두 방향만 다시 그린다
 
-## 3. 걷기 영상 5개 → 투명 프레임
+## 3. 걷기 영상 5개 → 투명 프레임 (②만)
+
+- 1번에서 `--seed` 로 만든 `char/<방향>.png`·`char/w-<앞·뒤>/walk-start.png` 가 있으면 `walk.sh` 는 그림을 다시 그리지 않고 그대로 영상 첫 장면으로 쓴다. `KEY` 는 `--seed` 색과 같게
+- 첫 장면은 **한 발을 내민 칸**(from-frames 가 첫 칸을 씁음)으로. 발을 높이 든 칸으로 시작하면 그록이 행진하듯 발을 차는 걸음을 만든다
 
 ```bash
 export CHARARG="the character (an even, natural walk with both legs taking equal strides in turn, steady pace, no starting or stopping; keep the exact same face, eyes, outfit and flat 2D cartoon style as the first frame in every frame, no new stripes, patterns or props; eyes stay open with the same look)"
