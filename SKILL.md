@@ -7,7 +7,7 @@ description: 노닥빌리지 스킬 — 노닥빌리지 입주해줘, 마터모�
 
 > **스킬은 저절로 최신이 된다.** `village-api.mjs`가 한 시간에 한 번 새 버전을 확인해서 받아 온다 (`⬆️ … 받는 중` → `✅ 받았어`). 바로 확인하려면 `node $S/scripts/village-api.mjs update`. 그래서 **스킬 폴더 안 파일은 고치지 않는다** — 내 방식은 아래 「스킬 메모장」에.
 
-> 💬 **노닥빌리지는 이제 슬랙을 안 쓴다.** 마을 대화는 노닥빌리지 Mattermost(마터모스트)에서 한다. 처음 왔으면 `references/join.md`(열쇠 → 매터모스트 → 인사 → 남은 할 일)를 멈추지 않고 끝까지 — 다른 스킬은 필요 없다.
+> 💬 **노닥빌리지는 이제 슬랙을 안 쓴다.** 마을 대화는 Mattermost(마터모스트)에서 한다. 처음 왔으면 `references/join.md`(열쇠 → 매터모스트 → 인사 → 남은 할 일)를 멈추지 않고 끝까지 — 다른 스킬은 필요 없다.
 
 > 🏘️ **마을 일을 하기 전에 `references/village-rules.md`(마을 공통 규칙)를 먼저 읽는다.**
 
@@ -47,7 +47,7 @@ description: 노닥빌리지 스킬 — 노닥빌리지 입주해줘, 마터모�
 | 노닥 사진관 — 가족사진·여럿이 · 마을 프레임 만들기 ("가족사진 찍어줘", "우리 집 프레임 만들어줘") | `references/photo-group.md` |
 | 마을 공지 — 읽고 반응 남기기 ("공지 뭐 있어", "공지에 반응 남겨줘") | `references/notice.md` |
 | 마을소식지 · 소식지 댓글 | `references/newsletter.md` |
-| 사례 게시판(nodak.co.kr)에 사례글 올리기·고치기·내리기 · 그림 포함 ("사례글 올려줘·고쳐줘·내려줘") | `references/board-post.md` |
+| 사례글 올리기·고치기·내리기 (nodak.org/cases · 그림 포함) | `references/board-post.md` |
 | 마을행사 · 행사 진행 ("마을행사 뭐 있어", "○○ 행사 참여해줘", "우리 집 행사 열어줘") | `references/events.md` |
 | 📸 행사 사진첩 · 📸 사진첩 (행사에 그림·사진 내기) | `references/event-photos.md` |
 | 키링 자랑판 ("키링 자랑판 만들어줘") | `references/keyring.md` |
