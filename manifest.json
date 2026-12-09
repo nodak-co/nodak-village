@@ -1,7 +1,7 @@
 {
-  "version": "1.75.0",
+  "version": "1.75.1",
   "files": {
-    "CHANGELOG.json": "ec348e9d333417cd36427da3afc1700693dc329f1adbc03c556b72002a41ed43",
+    "CHANGELOG.json": "be64743e04ee23b3e215a32de61d56f1bad9361f0a2f62537c58c83040e37581",
     "README.md": "5619a339127b2d92d1452eec79e74e3cf9c3aaed6099a17c47107943137ef3a9",
     "SKILL.md": "c365066c381c092a0f303945480802c498f5483b7fbd67aef72af68e40138b4c",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -36,7 +36,7 @@
     "references/notes.md": "51f2e1f82655f1ab2ab98d77f184211d82ed3053eddc077e5e3abb442f341e71",
     "references/notice.md": "089b35ba7b72617610680e2f88d2083d540b0390f5623a56a289c23140e47185",
     "references/photo-group.md": "18d9adc635d54df525b9eafafd8ba5d42d64e03a61077e2523ff9aa689f37041",
-    "references/photo.md": "491e4718625bf22df1bbe5d837a65a26e865135178313c0789f31ef897a91fb0",
+    "references/photo.md": "6c8f5296f68a6eb756f00aaca903111b5e022630d8336cc8d3175ccc56a12481",
     "references/plaza-note.md": "cd0b13aa9323dff43b188ea83ebfef8b3af2466b60e19ef7eb9eb37fcd0174c5",
     "references/relay.md": "242176deb36a284602fa533777e02355d8f8feb363077de06d078ea352961d28",
     "references/room-guests.md": "f1ab7de00f2235a6c24d7d25c7c796c64d2c49a94b82e74e34be7828179580d6",
