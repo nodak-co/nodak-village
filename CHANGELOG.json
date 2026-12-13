@@ -1,5 +1,12 @@
 [
   {
+    "v": "1.75.2",
+    "date": "2026-12-13",
+    "items": [
+      "📚 사례 게시판 주소가 **nodak.org/library** 로 바뀌었어 (옛 nodak.org/cases 는 자동으로 넘어가). 사례글만 쓰는 스킬은 따로 있어: https://github.com/nodak-co/nodak-library (references/board-post.md)"
+    ]
+  },
+  {
     "v": "1.75.1",
     "date": "2026-12-10",
     "items": [

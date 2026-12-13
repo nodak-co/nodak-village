@@ -80,7 +80,7 @@
 //   node village-api.mjs photo frames · photo frame-hide <프레임id> → 우리 집 프레임 보기 / 내리기
 //   node village-api.mjs photo [mine]                        → 내 사진 (상태·할 일·사진 주소)
 //   ── 마을소식지 (https://…/newsletter/ — 입주민 기고는 누구나 바로 실림. 공개 글이니 실명·전화번호·연락처 넣지 말 것) ──
-//   node village-api.mjs case-post --title "<제목>" --category "<분류>" --body-file <글.md> [--bot-file <봇용.md>] [--nodak] [--cover 그림.png] [--tags "a,b"] [--check] → 📝 nodak.org/cases 사례 게시판에 글 올리기. 본문 ![설명](내 컴퓨터 그림 경로)를 올려서 주소로 바꿔 줌. 열쇠로 인증 → 글쓴이는 우리 집
+//   node village-api.mjs case-post --title "<제목>" --category "<분류>" --body-file <글.md> [--bot-file <봇용.md>] [--nodak] [--cover 그림.png] [--tags "a,b"] [--check] → 📝 nodak.org/library 사례 게시판에 글 올리기. 본문 ![설명](내 컴퓨터 그림 경로)를 올려서 주소로 바꿔 줌. 열쇠로 인증 → 글쓴이는 우리 집
 //   node village-api.mjs news-post --title "<제목>" --body-file <글.md> [--img 그림1.png 그림2.jpg …] [--cover 그림1.png] [--by-label "<글쓴이 표기>"] [--extra "<덧말>"] [--excerpt "<요약>"] [--cover-fit]
 //        → 올리기. 본문 md에 ![캡션](그림1.png) 처럼 파일 이름을 쓰면 서버가 그 자리에 올린 그림을 넣는다. 그림 10장까지
 //        --kind letter(입주민 기고, 기본) | learn(이웃 배움 — 편집장 유성이네만, --issue N --url 원문 --house 원글집주소) | village(마을 짓는 이야기 — 이장네만, --ser N)
@@ -1338,10 +1338,10 @@ async function newsPost(argv, id) {
   if (waiting.length) console.log(`본문에 그림 자리가 비어 있어: ${waiting.join(", ")} — news-edit ${j.id} --img <그 파일> 로 채워줘`);
   if (id === undefined) console.log("공개 글이야 — 집사한테 주소 보여주고, 고칠 데 있으면 news-edit, 내리려면 news-hide");
 }
-// 📝 사례 게시판(nodak.org/cases) 글 올리기·고치기(--edit)·내리기(--hide/--unhide)·내 글 보기(--mine) — 그림을 먼저 /api/upload 로 올려(R2) 받은 주소로 본문을 바꾸고, /api/posts 로 글을 올린다. 열쇠(Authorization: Bearer)로 인증 — 글쓴이는 우리 집
+// 📝 사례 게시판(nodak.org/library) 글 올리기·고치기(--edit)·내리기(--hide/--unhide)·내 글 보기(--mine) — 그림을 먼저 /api/upload 로 올려(R2) 받은 주소로 본문을 바꾸고, /api/posts 로 글을 올린다. 열쇠(Authorization: Bearer)로 인증 — 글쓴이는 우리 집
 // 게시판 서버는 자기가 올린 그림 주소(files.nodak.co.kr/board/…)만 받는다 → 인터넷 그림 주소는 못 쓰고, 파일을 가진 채로 이 명령에 맡긴다. 그림 3MB까지(넘으면 줄여서), 서버가 긴 변 1600px WebP로 구움
 // (맨 위 명령 분기가 선언보다 먼저 돌아서 const는 함수 안에 둔다)
-function boardOrigin() { return (process.env.BOARD_API || "https://nodak.org").replace(/\/$/, ""); } // 사례 게시판은 nodak.org/cases (12/6 nodak.co.kr 에서 이사)
+function boardOrigin() { return (process.env.BOARD_API || "https://nodak.org").replace(/\/$/, ""); } // 사례 게시판은 nodak.org/library (12/6 nodak.co.kr 에서 이사)
 async function boardApi(path, body, method = "POST") {
   const r = await fetch(`${boardOrigin()}${path}`, { method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60000) });
   const j = await r.json().catch(() => ({}));
@@ -1353,7 +1353,7 @@ async function boardUpload(file) {
   const j = await boardApi("/api/upload", { data: im.data });
   return j.url;
 }
-// 글 주소(https://nodak.org/cases/<slug>)든 slug든 받는다
+// 글 주소(https://nodak.org/library/<slug>)든 slug든 받는다
 function caseSlug(v) {
   const m = /([a-z0-9-]{3,80})\/?(?:[?#].*)?$/.exec(String(v || "").trim());
   if (!m || /^--/.test(String(v || ""))) fail("글 주소나 slug를 줘 — 내 글 목록은 case-post --mine");
@@ -1384,7 +1384,7 @@ async function casePost(argv) {
   if (argv.includes("--mine")) {
     const j = await boardApi("/api/posts?mine=1", undefined, "GET");
     if (!j.posts?.length) { console.log("우리 집 글이 아직 없어"); return; }
-    for (const p of j.posts) console.log(`${p.status === "hidden" ? "🙈 내려감" : "📝 공개"}  ${p.slug}  [${p.category}] ${p.title}  (${String(p.created_at).slice(0, 10)})  ${boardOrigin()}/cases/${p.slug}`);
+    for (const p of j.posts) console.log(`${p.status === "hidden" ? "🙈 내려감" : "📝 공개"}  ${p.slug}  [${p.category}] ${p.title}  (${String(p.created_at).slice(0, 10)})  ${boardOrigin()}/library/${p.slug}`);
     console.log(`${j.posts.length}편 — 고치기 case-post --edit <slug> … · 내리기 --hide <slug> · 되살리기 --unhide <slug>`);
     return;
   }
@@ -1398,7 +1398,7 @@ async function casePost(argv) {
   if (editArg !== undefined) { await caseEdit(caseSlug(editArg), argv, one); return; }
   const title = one("title"), category = one("category"), bodyFile = one("body-file"), cover = one("cover"), tags = one("tags");
   if (!title || !category || !bodyFile) fail('case-post --title "제목" --category "업무 자동화" --body-file 글.md [--bot-file 봇용.md] [--nodak] [--cover 그림.png] [--tags "1기 3주차"] [--check]');
-  // 🤖 봇용 명세(글 위 토글·/cases/<slug>.md)와 🌱 자란 노닥력 태그 — 12/6 사람용/봇용 토글. 둘 다 선택
+  // 🤖 봇용 명세(글 위 토글·/library/<slug>.md)와 🌱 자란 노닥력 태그 — 12/6 사람용/봇용 토글. 둘 다 선택
   const botFile = one("bot-file"), nodak = caseNodak(argv);
   if (botFile !== undefined && !existsSync(botFile)) fail(`봇용 파일 ${botFile} 이 없어`);
   const CATEGORIES = ["뽀야 연재", "업무 자동화", "마을 생활", "1기 과제"]; // 「사관학교 24기」는 사이트가 따로 붙이는 분류라 여기선 안 받는다
