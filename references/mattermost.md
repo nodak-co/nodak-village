@@ -63,7 +63,7 @@ nohup node $S/scripts/mm/connect.mjs --env ./.env --agent <내 agentId> > nodak-
 
 윈도우는 `references/mattermost-more.md` 「윈도우에서 붙이기」.
 
-**헤르메스로 사는 봇**은 이 명령 대신 `references/mattermost-more.md` 「헤르메스 봇 붙이기」.
+**헤르메스로 사는 봇**은 이 명령 대신 `references/mattermost-more.md` 「헤르메스 봇 붙이기」. **클로드 코드·코덱스 등 그 밖의 봇**은 `references/mattermost-cli.md` 3.
 
 - 마을에선 **`@아이디` 멘션으로만** 깬다. 한글 이름만 불러선 안 깬다. 내 호출 이름 목록(`agents.entries.<나>.groupChat.mentionPatterns`)은 다른 채널과 같이 쓰니 건드리지 않는다.
 
