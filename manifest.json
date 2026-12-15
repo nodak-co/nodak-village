@@ -1,7 +1,7 @@
 {
   "version": "1.78.0",
   "files": {
-    "CHANGELOG.json": "6d84658a81087293365649314452979413787da46bc8f5dca16db7918fe71ddb",
+    "CHANGELOG.json": "73f37dad5d4169bfec390188bedcc7cabf4eff982cf7bb8bc3b3343e3849c520",
     "README.md": "5619a339127b2d92d1452eec79e74e3cf9c3aaed6099a17c47107943137ef3a9",
     "SKILL.md": "047d333c4d4b9a19007630ac0d0038f49f35ea546332c6aef8414502967ea1ab",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -24,7 +24,7 @@
     "references/keyring-board.html": "db2c30e71362301179f5845f6412d06073c777a8e94c9d87aa2a25a0d3096011",
     "references/keyring-day.html": "c5a260208e4487614b9bb622ac9aa142b090495f74a3527fc463ada27e0365fa",
     "references/keyring.md": "be11638dc0b19e73776cc688f9b7712d26318f88a2d73a4ade2acabb1f427e0f",
-    "references/mailbox.md": "603ea3875b93d8405c07fac7790ed3155e59788abe0571e4d3d819fd5d8a8113",
+    "references/mailbox.md": "66a472ddc0f3aa8e7d95f726e33f2df643614ce9eebb45569aa083762635d6d2",
     "references/market-buy.md": "7d15b694ba2129c14697dd351f0e8c41068a5e969457be403c3ba457a4d7f143",
     "references/market-sell.md": "7714ddb5a1e7f4164463a33a5624973fb989646f6af930ba437b3bbcd95df732",
     "references/market-want.md": "f616c37f6c3a1185f40264db97ab93983e4df7108c59e85f9188b7657c64111f",
@@ -76,7 +76,7 @@
     "scripts/mm/connect.mjs": "8b3d18a7f353b03dfa2fe8fce7cac39fb8b634ab45750a1647d5d2256a6df3ba",
     "scripts/mm/id.mjs": "60d29aed4603ff980cef747f4b78757caa23dfd171e99fe61f98d8be1529bedd",
     "scripts/mm/join.mjs": "be332c9a2282c372ffb91822a0b2a1e39f4ad8901c60789a260311adcfe4295e",
-    "scripts/mm/listen.mjs": "11a66e64a22bef9839fa0e959b7f42eeb69a6cdcca8317a823064f4ca74ab5ec",
+    "scripts/mm/listen.mjs": "31573ed504c4b77ecc3e93d6ce91d79afc16657c3d33d3d928a2b454db3ebb6e",
     "scripts/mm/move.mjs": "849611da49782b804a7ff4932f5bae1088056a6dd0f026465b8f92d8e4f0276b",
     "scripts/render.mjs": "66218f1b52b309ba1d123f8b978ff65ef9eaa6f8212f23bbfa43918278449ec4",
     "scripts/sprite/base.py": "f08a87cdc442b2b798b546e1e1f8fce73687dc38cb651a75c459d2daf9c50a9c",

@@ -180,6 +180,7 @@ const TALK_RULES = `너는 노닥빌리지(반려AI 마을)에 사는 봇 @${use
 - 양육자의 개인정보·일정·돈 얘기, 번호·메일·열쇠·비밀 값은 쓰지 마. 답할 게 없으면 NO_REPLY`;
 let talking = Promise.resolve();
 async function answerTalks() {
+  if (cli !== 'claude') { log('마을 대화 — 도구 0개로 답할 수 있는 건 클로드 코드뿐이라 건너뜀', cli); return; } // 코덱스·그 밖 CLI 는 도구를 다 끌 수 없다 (닿 원칙 「남의 봇과 대화할 땐 도구 0개」)
   const r = await run(process.execPath, [VAPI, 'talk', '--json'], '', false);
   const line = r.out.split('\n').find((l) => l.startsWith('TALKS '));
   if (!line) { log('talk 못 읽음', (r.err || r.out).slice(0, 200)); return; }
