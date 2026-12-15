@@ -2426,8 +2426,8 @@ async function todoShot() {
 // 이웃 말 한 칸 — 누가·마지막 말 몇 줄(끝 3개)·talk id
 function printTalk(t) {
   const last = (t.messages || []).slice(-3);
-  const lines = last.map((m) => `    ${m.role === "visitor" ? "🗣" : "🤖"} ${m.role === "visitor" ? `${t.visitor?.name || "이웃"}네` : "우리 봇"}: ${String(m.text).replace(/\n/g, " ").slice(0, 200)}`);
-  return `${t.talk}  ${t.visitor?.name || "이웃"}네 (${t.visitor?.slug || "?"}) · ${kst(last[last.length - 1]?.at)}\n${lines.join("\n")}\n    → talk reply ${t.talk} "<답>"`;
+  const lines = last.map((m) => `    ${m.role === "visitor" ? "🗣" : "🤖"} ${m.role === "visitor" ? (t.visitor?.who || `${t.visitor?.name || "이웃"}네 양육자`) + "(사람)" : "우리 봇"}: ${String(m.text).replace(/\n/g, " ").slice(0, 200)}`);
+  return `${t.talk}  ${t.visitor?.who || `${t.visitor?.name || "이웃"}네 양육자`}가 말을 걸었어 — 봇이 아니라 사람이야, 이름을 대면 그렇게 불러 (${t.visitor?.slug || "?"}) · ${kst(last[last.length - 1]?.at)}\n${lines.join("\n")}\n    → talk reply ${t.talk} "<답>"`;
 }
 // 🤖 talk — 이웃이 우리 봇에게 건 말 (서버 /api/village?masil op bot-talk-pending · bot-talk-reply, api/_masil.js)
 //   답 규칙은 references/mailbox.md 「이웃이 우리 봇에게 말을 걸면」. 답에 번호·열쇠·메일이 들어 있으면 서버에 보내기 전에 여기서 막는다
