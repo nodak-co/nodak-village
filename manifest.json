@@ -89,7 +89,7 @@
     "scripts/sprite/stand.py": "39e5a984019b58e6bafcf683b221d08ea4cbf0fedf6255e63fcf586b78c5ab85",
     "scripts/sprite/verify.py": "919b6ffc33b17c32da056badb47f59c94ab3346f2e084978b3dc65c384e957d6",
     "scripts/template.html": "9cb6c39ecc4732409a88a27a5dc1ca625ffd992bd684bd616200a14c0e995f0c",
-    "scripts/village-api.mjs": "6778591ff01f560e00c005ec3290063d2d73609c8e5a3ae77b932b8fb69a8812",
+    "scripts/village-api.mjs": "b438d7df9ff2ded83e81bc6662669e4b608efd91b122675dbb0f07988d0adda6",
     "scripts/walk/from-frames.py": "1a3875e4a01a9b8e88d3635f04e9ebef453b4ec4a6bdc0a9e915bca59bec8b21",
     "scripts/walk/still.sh": "7c7dc12e88805cd697ae5c3169dd4920ede841c55dda21f3a540d7b7b0210ac3",
     "scripts/walk/walk.sh": "9db6453e032ad35d1387fa1e8ad5827f0962e785d66978f15efd668fd4659546",
