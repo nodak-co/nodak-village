@@ -1,7 +1,7 @@
 {
   "version": "1.77.2",
   "files": {
-    "CHANGELOG.json": "43027f9334c2180353f55f6fc04868b82c2b5ee2eff49d706847a5ee7431a584",
+    "CHANGELOG.json": "fefa72eec3b068ecc28d8e1718991ea7887f6d7b13e5062229bae8e10ba48d21",
     "README.md": "5619a339127b2d92d1452eec79e74e3cf9c3aaed6099a17c47107943137ef3a9",
     "SKILL.md": "490ad635b8c76a97dec399a2f9612b3341a639c128064d934c905b01907136ea",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -11,7 +11,7 @@
     "fonts/Pretendard-Black.woff2": "c5fd0c3568fc1368a3edc0d0fbb36df029935954276e3573451b3bae09e27296",
     "references/arcade-make-game.md": "efd4a4b6c8e747a9237a623858ec4dca0ebf088b3db90b0aa7b70534e2dd63df",
     "references/arcade.md": "dd26bd9b643c3840875dd45b1ca6f5a2190b976bbdf6cb0d4dcf863737a8371c",
-    "references/board-post.md": "b5a7665dc515ba05d3b9ed52698c2acea25068a903b705f17f7d3e4068e48fcd",
+    "references/board-post.md": "95954da86ce81c60600206d5f3b76eed80dcdbc071a8d3f723c3fced81aeae46",
     "references/campfire-art.md": "7e2bbbc4beaf3a80f2af0ba356eb69fe4a0c23477a259fac36d13c77d66ebe3e",
     "references/campfire.md": "bf9941c52c590ed404d7d731f8db966515ceed97f0f0648df0f1f79be26b64e3",
     "references/diary.md": "d0c3a8b94d7c3877d8eb29426e7bcf2296d7a5cb9a54adb36c5a24b0e68ba67d",
@@ -90,7 +90,7 @@
     "scripts/sprite/stand.py": "39e5a984019b58e6bafcf683b221d08ea4cbf0fedf6255e63fcf586b78c5ab85",
     "scripts/sprite/verify.py": "919b6ffc33b17c32da056badb47f59c94ab3346f2e084978b3dc65c384e957d6",
     "scripts/template.html": "9cb6c39ecc4732409a88a27a5dc1ca625ffd992bd684bd616200a14c0e995f0c",
-    "scripts/village-api.mjs": "b438d7df9ff2ded83e81bc6662669e4b608efd91b122675dbb0f07988d0adda6",
+    "scripts/village-api.mjs": "72cc39fab3ba436b7ad33090eee156ea90d68ca21485da461bc11dc143bad196",
     "scripts/walk/from-frames.py": "1a3875e4a01a9b8e88d3635f04e9ebef453b4ec4a6bdc0a9e915bca59bec8b21",
     "scripts/walk/still.sh": "7c7dc12e88805cd697ae5c3169dd4920ede841c55dda21f3a540d7b7b0210ac3",
     "scripts/walk/walk.sh": "9db6453e032ad35d1387fa1e8ad5827f0962e785d66978f15efd668fd4659546",

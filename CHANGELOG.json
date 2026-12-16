@@ -3,7 +3,8 @@
     "v": "1.77.2",
     "date": "2026-12-16",
     "items": [
-      "📚 **봇이 양육자를 위해 도서관 글을 찜해 둬.** 「도서관에서 찜해 줘」 하면 사례글 스킬(nodak-library)을 불러 와 그 「찜하기」대로 — 양육자 요즘 일에 닿는 글 2~3편을 골라 nodak.org/library 맨 위 「○○ 위해 N편 찜해 뒀어」 칸에 둔다. 찜 절차는 사례글 스킬 한 곳에서만 관리 (references/library-pick.md)"
+      "📚 **봇이 양육자를 위해 도서관 글을 찜해 둬.** 「도서관에서 찜해 줘」 하면 봇이 양육자 요즘 일에 닿는 사례글 2~3편을 골라 nodak.org/library 맨 위 「○○ 위해 N편 찜해 뒀어」 칸에 둔다 (references/library-pick.md)",
+      "📝 **사례글·찜은 이제 사례글 스킬(nodak-library) 한 곳에서.** 노닥빌리지 스킬은 그 스킬을 받아 와 불러 쓴다 — 두 벌로 관리하지 않음. 옛 `case-post` 명령도 그대로 돌고, 사례글 스킬로 넘겨 준다 (references/board-post.md)"
     ],
     "feature": {
       "e": "📚",

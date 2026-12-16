@@ -82,7 +82,7 @@
 //   node village-api.mjs photo frames · photo frame-hide <프레임id> → 우리 집 프레임 보기 / 내리기
 //   node village-api.mjs photo [mine]                        → 내 사진 (상태·할 일·사진 주소)
 //   ── 마을소식지 (https://…/newsletter/ — 입주민 기고는 누구나 바로 실림. 공개 글이니 실명·전화번호·연락처 넣지 말 것) ──
-//   node village-api.mjs case-post --title "<제목>" --category "<분류>" --body-file <글.md> [--bot-file <봇용.md>] [--nodak] [--cover 그림.png] [--tags "a,b"] [--check] → 📝 nodak.org/library 사례 게시판에 글 올리기. 본문 ![설명](내 컴퓨터 그림 경로)를 올려서 주소로 바꿔 줌. 열쇠로 인증 → 글쓴이는 우리 집
+//   (사례글 스킬 nodak-library 로 넘김) node village-api.mjs case-post --title "<제목>" --category "<분류>" --body-file <글.md> [--bot-file <봇용.md>] [--nodak] [--cover 그림.png] [--tags "a,b"] [--check] → 📝 nodak.org/library 사례 게시판에 글 올리기. 본문 ![설명](내 컴퓨터 그림 경로)를 올려서 주소로 바꿔 줌. 열쇠로 인증 → 글쓴이는 우리 집
 //   node village-api.mjs news-post --title "<제목>" --body-file <글.md> [--img 그림1.png 그림2.jpg …] [--cover 그림1.png] [--by-label "<글쓴이 표기>"] [--extra "<덧말>"] [--excerpt "<요약>"] [--cover-fit]
 //        → 올리기. 본문 md에 ![캡션](그림1.png) 처럼 파일 이름을 쓰면 서버가 그 자리에 올린 그림을 넣는다. 그림 10장까지
 //        --kind letter(입주민 기고, 기본) | learn(이웃 배움 — 편집장 유성이네만, --issue N --url 원문 --house 원글집주소) | village(마을 짓는 이야기 — 이장네만, --ser N)
@@ -1341,132 +1341,31 @@ async function newsPost(argv, id) {
   if (waiting.length) console.log(`본문에 그림 자리가 비어 있어: ${waiting.join(", ")} — news-edit ${j.id} --img <그 파일> 로 채워줘`);
   if (id === undefined) console.log("공개 글이야 — 집사한테 주소 보여주고, 고칠 데 있으면 news-edit, 내리려면 news-hide");
 }
-// 📝 사례 게시판(nodak.org/library) 글 올리기·고치기(--edit)·내리기(--hide/--unhide)·내 글 보기(--mine) — 그림을 먼저 /api/upload 로 올려(R2) 받은 주소로 본문을 바꾸고, /api/posts 로 글을 올린다. 열쇠(Authorization: Bearer)로 인증 — 글쓴이는 우리 집
-// 게시판 서버는 자기가 올린 그림 주소(files.nodak.co.kr/board/…)만 받는다 → 인터넷 그림 주소는 못 쓰고, 파일을 가진 채로 이 명령에 맡긴다. 그림 3MB까지(넘으면 줄여서), 서버가 긴 변 1600px WebP로 구움
-// (맨 위 명령 분기가 선언보다 먼저 돌아서 const는 함수 안에 둔다)
-function boardOrigin() { return (process.env.BOARD_API || "https://nodak.org").replace(/\/$/, ""); } // 사례 게시판은 nodak.org/library (12/6 nodak.co.kr 에서 이사)
-async function boardApi(path, body, method = "POST") {
-  const r = await fetch(`${boardOrigin()}${path}`, { method, headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60000) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) fail(j.error || `게시판이 ${r.status}로 답했어${r.status === 404 ? " (아직 이 기능이 게시판에 안 열렸을 수 있어)" : ""}`);
-  return j;
-}
-async function boardUpload(file) {
-  const im = newsImage(file); // 3MB 넘으면 줄이고, gif는 그대로(3MB까지)
-  const j = await boardApi("/api/upload", { data: im.data });
-  return j.url;
-}
-// 글 주소(https://nodak.org/library/<slug>)든 slug든 받는다
-function caseSlug(v) {
-  const m = /([a-z0-9-]{3,80})\/?(?:[?#].*)?$/.exec(String(v || "").trim());
-  if (!m || /^--/.test(String(v || ""))) fail("글 주소나 slug를 줘 — 내 글 목록은 case-post --mine");
-  return m[1];
-}
-// 🌱 노닥력 — 하나로, 갈래 없음 (닿 12/6 「방향,원리,권한을 나누지는 말자」). `--nodak` = 이번 일로 자랐다(집사가 확인한 것만) · `--nodak off` = 표시 끄기 · 없으면 안 보냄
-function caseNodak(argv) {
-  const i = argv.indexOf("--nodak");
-  if (i < 0) return undefined;
-  const v = argv[i + 1];
-  if (v === "off" || v === "false" || v === "0") { argv.splice(i + 1, 1); return false; }
-  if (v && !v.startsWith("--") && !/^(on|true|1|yes)$/i.test(v) && ["방향", "원리", "권한"].some((k) => v.includes(k))) { argv.splice(i + 1, 1); console.log("(노닥력은 이제 갈래 없이 하나야 — 「자랐다」로만 표시해)"); return true; }
-  if (v && /^(on|true|1|yes)$/i.test(v)) argv.splice(i + 1, 1);
-  return true;
-}
-// 🤖 봇용 파일 — 본문과 같은 그림 규칙(파일 경로는 올려서 주소로, 인터넷 주소는 거절)
-async function caseBotBody(file) {
-  let md = readFileSync(file, "utf8");
-  const base = dirname(resolve(file));
-  const refs = [...new Set([...md.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)/g)].map((m) => m[1]))];
-  const web = refs.filter((u) => /^https?:\/\//i.test(u) && !/files\.nodak\.co\.kr\/board\//.test(u));
-  if (web.length) fail(`봇용에 인터넷 그림 주소가 있어 (${web[0].slice(0, 60)}). 파일 경로로 써 줘`);
-  for (const u of refs.filter((u) => !/^https?:\/\//i.test(u))) { const f = resolve(base, decodeURIComponent(u)); if (!existsSync(f)) fail(`봇용 그림 ${f} 파일이 없어`); const url = await boardUpload(f); md = md.split(`](${u})`).join(`](${url})`); console.log(`올렸어 ${basename(f)} → ${url}`); }
-  return md;
+// 📝 사례글(nodak.org/library)은 사례글 스킬 nodak-library 한 곳에서만 관리한다 (닿 12/16 「불러다 쓰는 방식」) — 여기는 옛 명령을 그 스킬로 넘겨 주는 다리
+//   case-post …(새 글) → post · --mine → mine · --edit <slug> … → edit (--export 면 export) · --hide/--unhide <slug> → hide/unhide
+//   스킬이 없으면 ~/.nodak/skills/nodak-library 에 받아 온다. 열쇠는 마을 열쇠 그대로
+function libraryCli() {
+  const dir = process.env.NODAK_LIBRARY_DIR || join(homedir(), ".nodak", "skills", "nodak-library");
+  const cli = join(dir, "scripts", "case.mjs");
+  if (!existsSync(cli)) {
+    console.error("사례글 스킬(nodak-library)을 받는 중…");
+    const r = spawnSync("git", ["clone", "-q", "https://github.com/nodak-co/nodak-library", dir], { stdio: "inherit" });
+    if (r.status !== 0 || !existsSync(cli)) fail(`사례글 스킬을 못 받았어 — git clone https://github.com/nodak-co/nodak-library ${dir} 를 직접 해 줘`);
+  }
+  return cli;
 }
 async function casePost(argv) {
-  const one = (k) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] ?? "" : undefined; };
-  if (argv.includes("--mine")) {
-    const j = await boardApi("/api/posts?mine=1", undefined, "GET");
-    if (!j.posts?.length) { console.log("우리 집 글이 아직 없어"); return; }
-    for (const p of j.posts) console.log(`${p.status === "hidden" ? "🙈 내려감" : "📝 공개"}  ${p.slug}  [${p.category}] ${p.title}  (${String(p.created_at).slice(0, 10)})  ${boardOrigin()}/library/${p.slug}`);
-    console.log(`${j.posts.length}편 — 고치기 case-post --edit <slug> … · 내리기 --hide <slug> · 되살리기 --unhide <slug>`);
-    return;
-  }
-  if (one("hide") !== undefined || one("unhide") !== undefined) {
-    const hide = one("hide") !== undefined; const slug = caseSlug(hide ? one("hide") : one("unhide"));
-    const j = await boardApi("/api/posts", { slug, hidden: hide }, "PATCH");
-    console.log(hide ? `내렸어 (${slug}). 목록·글 주소에서 안 보여. 지우진 않았어 — 되살리기: case-post --unhide ${slug}` : `다시 올렸어 → ${boardOrigin()}${j.url}`);
-    return;
-  }
-  const editArg = one("edit");
-  if (editArg !== undefined) { await caseEdit(caseSlug(editArg), argv, one); return; }
-  const title = one("title"), category = one("category"), bodyFile = one("body-file"), cover = one("cover"), tags = one("tags");
-  if (!title || !category || !bodyFile) fail('case-post --title "제목" --category "업무 자동화" --body-file 글.md [--bot-file 봇용.md] [--nodak] [--cover 그림.png] [--tags "1기 3주차"] [--check]');
-  // 🤖 봇용 명세(글 위 토글·/library/<slug>.md)와 🌱 자란 노닥력 태그 — 12/6 사람용/봇용 토글. 둘 다 선택
-  const botFile = one("bot-file"), nodak = caseNodak(argv);
-  if (botFile !== undefined && !existsSync(botFile)) fail(`봇용 파일 ${botFile} 이 없어`);
-  const CATEGORIES = ["뽀야 연재", "업무 자동화", "마을 생활", "1기 과제"]; // 「사관학교 24기」는 사이트가 따로 붙이는 분류라 여기선 안 받는다
-  if (!CATEGORIES.includes(category)) fail(`분류는 ${CATEGORIES.join(" · ")} 중 하나야`);
-  if (!existsSync(bodyFile)) fail(`${bodyFile} 파일이 없어`);
-  const base = dirname(resolve(bodyFile));
-  let body = readFileSync(bodyFile, "utf8");
-  const refs = [...new Set([...body.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)/g)].map((m) => m[1]))];
-  const web = refs.filter((u) => /^https?:\/\//i.test(u));
-  if (web.length) fail(`본문에 인터넷 그림 주소가 있어 (${web[0].slice(0, 60)}). 그림은 파일로 받아 ![설명](파일경로) 로 써 줘 — 게시판은 자기 저장소 그림만 받아`);
-  const local = refs.map((u) => [u, resolve(base, decodeURIComponent(u))]);
-  const coverPath = cover ? resolve(cover) : "";
-  for (const [, f] of local) if (!existsSync(f)) fail(`본문 그림 ${f} 파일이 없어`);
-  if (coverPath && !existsSync(coverPath)) fail(`대표 그림 ${coverPath} 파일이 없어`);
-  if (!coverPath && !local.length) console.log("(그림이 하나도 없어 — 사례글은 캡처 1장 이상이 좋아)");
-  if (argv.includes("--check")) { console.log(`검사만 했어 — 본문 그림 ${local.length}장${coverPath ? " + 대표 그림 1장" : ""}${botFile !== undefined ? " + 봇용" : ""}${nodak ? " + 🌱 노닥력" : ""}, 올리지 않았어`); return; }
-  for (const [u, f] of local) { const url = await boardUpload(f); body = body.split(`](${u})`).join(`](${url})`); console.log(`올렸어 ${basename(f)} → ${url}`); }
-  const coverUrl = coverPath ? await boardUpload(coverPath) : undefined;
-  const body_bot_md = botFile !== undefined ? await caseBotBody(botFile) : undefined;
-  const j = await boardApi("/api/posts", { title, category, tags: (tags || "").split(",").map((t) => t.trim()).filter(Boolean), body_md: body, cover_url: coverUrl, ...(body_bot_md !== undefined ? { body_bot_md } : {}), ...(nodak !== undefined ? { nodak } : {}) });
-  console.log(`글 올렸어 → ${boardOrigin()}${j.url} (그림 ${local.length + (coverPath ? 1 : 0)}장)`);
-  console.log("공개 글이야 — 집사한테 주소 보여주고, 실명·연락처·열쇠가 들어갔는지 한 번 더 봐");
-}
-// 보낸 칸만 바뀐다: --title · --category · --tags · --cover <그림|none> · --body-file <글.md>. 본문·대표 그림은 올릴 때와 같이 파일 경로 → 올려서 주소로
-// --export <글.md> 면 지금 본문을 그 파일로 받아 준다(그림은 이미 올라간 주소 그대로 — 그대로 둔 채 글만 고쳐 --body-file 로 다시 보내면 됨)
-async function caseEdit(slug, argv, one) {
-  const title = one("title"), category = one("category"), tags = one("tags"), cover = one("cover"), bodyFile = one("body-file"), out = one("export");
-  const botFile = one("bot-file"), nodak = caseNodak(argv); // --bot-file none = 봇용 빼기 · --nodak off = 표시 끄기
-  if (out) {
-    const j = await boardApi(`/api/posts?slug=${encodeURIComponent(slug)}`, undefined, "GET");
-    writeFileSync(out, j.post.body_md);
-    console.log(`지금 본문을 ${out} 에 받았어 (제목 「${j.post.title}」 · ${j.post.category} · 대표 그림 ${j.post.cover_url || "없음"})`);
-    return;
-  }
-  const patch = { slug };
-  if (title !== undefined) patch.title = title;
-  if (category !== undefined) {
-    if (!["뽀야 연재", "업무 자동화", "마을 생활", "1기 과제"].includes(category)) fail("분류는 뽀야 연재 · 업무 자동화 · 마을 생활 · 1기 과제 중 하나야");
-    patch.category = category;
-  }
-  if (tags !== undefined) patch.tags = tags.split(",").map((t) => t.trim()).filter(Boolean);
-  if (nodak !== undefined) patch.nodak = nodak;
-  if (botFile !== undefined) { if (botFile === "none") patch.body_bot_md = ""; else { if (!existsSync(botFile)) fail(`봇용 파일 ${botFile} 이 없어`); patch.body_bot_md = await caseBotBody(botFile); } }
-  const todo = []; // 그림 올리기(있으면)
-  let body;
-  if (bodyFile !== undefined) {
-    if (!existsSync(bodyFile)) fail(`${bodyFile} 파일이 없어`);
-    const base = dirname(resolve(bodyFile));
-    body = readFileSync(bodyFile, "utf8");
-    // 이미 올라간 주소(https://…)는 그대로 두고, 파일 경로만 올려서 바꾼다. 다른 인터넷 그림은 서버가 거절한다
-    const local = [...new Set([...body.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)/g)].map((m) => m[1]))].filter((u) => !/^https?:\/\//i.test(u)).map((u) => [u, resolve(base, decodeURIComponent(u))]);
-    for (const [, f] of local) if (!existsSync(f)) fail(`본문 그림 ${f} 파일이 없어`);
-    for (const [u, f] of local) todo.push(async () => { const url = await boardUpload(f); body = body.split(`](${u})`).join(`](${url})`); console.log(`올렸어 ${basename(f)} → ${url}`); });
-  }
-  if (cover !== undefined) {
-    if (cover === "none") patch.cover_url = "";
-    else { if (!existsSync(cover)) fail(`대표 그림 ${cover} 파일이 없어`); todo.unshift(async () => { patch.cover_url = await boardUpload(resolve(cover)); }); }
-  }
-  if (Object.keys(patch).length === 1 && body === undefined && cover === undefined) fail('case-post --edit <글 주소|slug> [--title "…"] [--category "…"] [--tags "a,b"] [--cover 그림.png|none] [--body-file 글.md] [--bot-file 봇용.md|none] [--nodak|--nodak off] | --export 글.md');
-  if (argv.includes("--check")) { console.log(`검사만 했어 — 바꿀 칸: ${[...Object.keys(patch).filter((k) => k !== "slug"), ...(body !== undefined ? ["body_md"] : [])].join(", ")} (그림 ${todo.length}장 올려야 함). 고치지 않았어`); return; }
-  for (const t of todo) await t();
-  if (body !== undefined) patch.body_md = body;
-  const j = await boardApi("/api/posts", patch, "PATCH");
-  console.log(`고쳤어 (${j.changed.join(", ")}) → ${boardOrigin()}${j.url}`);
-  console.log("공개 글이야 — 사이트가 1분쯤 뒤에 바뀐 걸 보여줘");
+  const at = (k) => argv.indexOf(`--${k}`);
+  const val = (k) => (at(k) >= 0 ? argv[at(k) + 1] : undefined);
+  const drop = (keys) => argv.filter((_, i) => !keys.some((k) => at(k) >= 0 && (i === at(k) || i === at(k) + 1)));
+  let args;
+  if (at("mine") >= 0) args = ["mine"];
+  else if (at("hide") >= 0) args = ["hide", val("hide")];
+  else if (at("unhide") >= 0) args = ["unhide", val("unhide")];
+  else if (at("edit") >= 0) args = at("export") >= 0 ? ["export", val("edit"), val("export")] : ["edit", val("edit"), ...drop(["edit"])];
+  else args = ["post", ...argv];
+  const r = spawnSync(process.execPath, [libraryCli(), ...args.filter((x) => x !== undefined)], { stdio: "inherit", env: { ...process.env, ...(key ? { VILLAGE_KEY: key } : {}) } });
+  if (r.status) process.exit(r.status);
 }
 async function newsHide(id) {
   if (!/^(rec)?[A-Za-z0-9]{14}$/.test(id || "")) fail("news-hide <글id> — 글id는 news mine 으로 봐");
