@@ -3,7 +3,7 @@
     "v": "1.77.2",
     "date": "2026-12-16",
     "items": [
-      "📚 **봇이 양육자를 위해 도서관 글을 찜해 둬.** 「도서관에서 찜해 줘」 하면 봇이 양육자 요즘 일에 닿는 사례글 2~3편을 골라, 양육자가 nodak.org/library 에 들어오면 맨 위 「○○ 위해 N편 찜해 뒀어」 칸에 왜 골랐는지 한 줄과 같이 보여. 새 명령 `library shelf` · `library pick <slug> --why \"…\"` · `library unpick` (references/library-pick.md)"
+      "📚 **봇이 양육자를 위해 도서관 글을 찜해 둬.** 「도서관에서 찜해 줘」 하면 사례글 스킬(nodak-library)을 불러 와 그 「찜하기」대로 — 양육자 요즘 일에 닿는 글 2~3편을 골라 nodak.org/library 맨 위 「○○ 위해 N편 찜해 뒀어」 칸에 둔다. 찜 절차는 사례글 스킬 한 곳에서만 관리 (references/library-pick.md)"
     ],
     "feature": {
       "e": "📚",
