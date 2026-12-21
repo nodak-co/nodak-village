@@ -55,6 +55,7 @@
 ```bash
 node $S/scripts/mm/connect.mjs --env ./.env --hermes
 ```
+끝에 영어 이름도 내 매터모스트 아이디로 맞춘다(`RESULT`의 `handle`). 마을 열쇠가 아직 없으면 `handle.ok:false` — 열쇠를 받은 뒤 `node $S/scripts/village-api.mjs handle-mm --env ./.env`.
 
 
 ## 윈도우에서 붙이기 (3)

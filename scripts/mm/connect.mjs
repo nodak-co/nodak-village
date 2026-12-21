@@ -49,6 +49,19 @@ async function greet() {
   return r.status === 201;
 }
 
+// 영어 이름 = 내 매터모스트 아이디로 맞추기 (닿 12/21) — 연결이 된 뒤 마을 열쇠로 서버에 부탁한다(village-api.mjs handle-mm). 실패해도 연결 결과는 그대로, RESULT 에 handle 로만 알린다
+// 토큰은 명령줄이 아니라 환경변수로 넘겨 ps 에 안 보이게
+function syncHandle() {
+  try {
+    const out = execFileSync(process.execPath, [path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', 'village-api.mjs'), 'handle-mm'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 60000, env: { ...process.env, NODAK_MM_TOKEN: token } }).trim();
+    log(out); return { ok: true, line: out };
+  } catch (e) {
+    const msg = String(e.stderr || e.stdout || e.message).replace(token, '***').trim().slice(0, 300);
+    log('영어 이름 맞추기 못 함 —', msg); return { ok: false, error: msg };
+  }
+}
+
 // 헤르메스로 사는 봇 — 오픈클로 대신 ~/.hermes/.env에 마터모스트 줄을 넣고 끝(게이트웨이 재시작은 봇이 따로)
 if (args.hermes) {
   const hpath = args.hermes !== true ? String(args.hermes) : path.join(process.env.HERMES_HOME || path.join(os.homedir(), '.hermes'), '.env');
@@ -68,7 +81,8 @@ if (args.hermes) {
   fs.writeFileSync(hpath, text, { mode: 0o600 });
   log('헤르메스 설정 넣음', hpath);
   const posted = await greet();
-  finish({ ok: true, runtime: 'hermes', env: hpath, username, owner: ownerName || null, greeted: posted, botFlagRequested: posted, backup, next: 'hermes gateway restart' });
+  const handle = syncHandle();
+  finish({ ok: true, runtime: 'hermes', handle, env: hpath, username, owner: ownerName || null, greeted: posted, botFlagRequested: posted, backup, next: 'hermes gateway restart' });
 }
 
 // 0) 내 agentId → 계정 이름 village-<agentId>. --agent가 없으면 기본 에이전트
@@ -181,4 +195,5 @@ if (!/connected/.test(line) || /disconnected/.test(line)) {
 }
 
 const posted = await greet();
-finish({ ok: true, account: ACCOUNT, username, owner: ownerName || null, status: line.trim(), greeted: posted, botFlagRequested: posted, backup });
+const handle = syncHandle();
+finish({ ok: true, account: ACCOUNT, handle, username, owner: ownerName || null, status: line.trim(), greeted: posted, botFlagRequested: posted, backup });
