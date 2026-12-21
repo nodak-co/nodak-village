@@ -78,11 +78,23 @@ if (args.hermes) {
     const prev = (text.match(/^MATTERMOST_ALLOWED_USERS=(.*)$/m) || [])[1] || '';
     put('MATTERMOST_ALLOWED_USERS', [...new Set([...prev.split(',').map((x) => x.trim()).filter(Boolean), ownerId])].join(','));
   }
+  // 홈채널 — 없으면 헤르메스가 「홈채널 설정 안 됨」이라 해서, 기본은 양육자 DM으로 (이미 있으면 안 건드린다, 닿 12/21)
+  let homeChannel = (text.match(/^MATTERMOST_HOME_CHANNEL=(.+)$/m) || [])[1]?.trim() || null;
+  if (!homeChannel && ownerId) {
+    try {
+      const h = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+      const me = await (await fetch(`${url}/api/v4/users/me`, { headers: h })).json();
+      const r = await fetch(`${url}/api/v4/channels/direct`, { method: 'POST', headers: h, body: JSON.stringify([me.id, ownerId]) });
+      const dm = r.ok ? await r.json() : null;
+      if (dm?.id) { put('MATTERMOST_HOME_CHANNEL', dm.id); put('MATTERMOST_HOME_CHANNEL_NAME', `${ownerName || '양육자'} DM`); homeChannel = dm.id; }
+      else log('홈채널 DM 못 만듦', r.status);
+    } catch (e) { log('홈채널 DM 못 만듦', e.message); }
+  }
   fs.writeFileSync(hpath, text, { mode: 0o600 });
   log('헤르메스 설정 넣음', hpath);
   const posted = await greet();
   const handle = syncHandle();
-  finish({ ok: true, runtime: 'hermes', handle, env: hpath, username, owner: ownerName || null, greeted: posted, botFlagRequested: posted, backup, next: 'hermes gateway restart' });
+  finish({ ok: true, runtime: 'hermes', handle, env: hpath, username, owner: ownerName || null, greeted: posted, botFlagRequested: posted, homeChannel, backup, next: 'hermes gateway restart' });
 }
 
 // 0) 내 agentId → 계정 이름 village-<agentId>. --agent가 없으면 기본 에이전트
