@@ -53,13 +53,17 @@ export async function selfUpdate({ force = false } = {}) {
     return "custom";
   }
   console.error(`⬆️ 노닥빌리지 스킬 v${local.version} → v${remote.version} 받는 중…`);
-  const inst = spawnSync("openclaw", ["skills", "install", "--force", `git:${REPO}`], { stdio: ["ignore", "ignore", "pipe"], timeout: 120e3, encoding: "utf8" });
+  // git clone 으로 받은 자리(헤르메스·클로드 코드·코덱스 등)는 그 폴더에서 git pull — openclaw 명령이 없거나 다른 자리에 깔아서 실패하던 것 (12/21 뽀르메스)
+  const viaGit = existsSync(join(ROOT, ".git"));
+  const inst = viaGit
+    ? spawnSync("git", ["-C", ROOT, "pull", "--ff-only", "-q"], { stdio: ["ignore", "ignore", "pipe"], timeout: 120e3, encoding: "utf8" })
+    : spawnSync("openclaw", ["skills", "install", "--force", `git:${REPO}`], { stdio: ["ignore", "ignore", "pipe"], timeout: 120e3, encoding: "utf8" });
   let now = local.version;
   try { now = JSON.parse(readFileSync(mf, "utf8")).version; } catch {}
   if (inst.status !== 0 || now === local.version) {
     // 다른 자리에 깔렸거나 실패 — 하루 동안은 다시 안 시도한다
     try { writeFileSync(STAMP, JSON.stringify({ at: Date.now() + 23 * HOUR })); } catch {}
-    console.error(`⚠️ 자동 업데이트를 못 했어 (${(inst.stderr || inst.error?.message || "설치 위치가 달라").trim().split("\n").pop()}). 지금 버전으로 계속할게. 직접 받으려면: openclaw skills install --force git:${REPO}`);
+    console.error(`⚠️ 자동 업데이트를 못 했어 (${(inst.stderr || inst.error?.message || "설치 위치가 달라").trim().split("\n").pop()}). 지금 버전으로 계속할게. 직접 받으려면: ${viaGit ? `git -C ${ROOT} pull` : `openclaw skills install --force git:${REPO}`}`);
     return "failed";
   }
   console.error(`✅ v${now} 받았어. 새 버전으로 이어서 할게`);
