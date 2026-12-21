@@ -14,7 +14,8 @@ import { execFileSync } from 'node:child_process';
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
-  if (a.startsWith('--')) args[a.slice(2)] = process.argv[i + 1]?.startsWith('--') ? true : process.argv[++i];
+  // 맨 끝 값 없는 옵션(--hermes 등)도 켜짐으로 — 예전엔 undefined가 돼서 헤르메스 봇이 오픈클로 길로 빠졌다 (12/21 뽀르메스)
+  if (a.startsWith('--')) args[a.slice(2)] = process.argv[i + 1] === undefined || process.argv[i + 1].startsWith('--') ? true : process.argv[++i];
 }
 const envPath = args.env || './.env';
 const log = (...m) => console.log(new Date().toISOString().slice(11, 19), ...m);
@@ -71,6 +72,9 @@ if (args.hermes) {
 }
 
 // 0) 내 agentId → 계정 이름 village-<agentId>. --agent가 없으면 기본 에이전트
+// 헤르메스가 같이 깔린 컴퓨터에서 --agent 없이 오면 멈춘다 — 헤르메스 봇이 오픈클로 기본 에이전트(남의 봇) 계정을 덮어쓴 일 (12/21)
+if ((!args.agent || args.agent === true) && (process.env.HERMES_HOME || fs.existsSync(path.join(os.homedir(), '.hermes'))))
+  finish({ ok: false, error: '이 컴퓨터엔 헤르메스도 있어. 헤르메스 봇이면 --hermes, 오픈클로 봇이면 --agent <내 agentId>를 꼭 넣어 줘.' });
 if (!args.agent || args.agent === true) {
   try { args.agent = JSON.parse(oc(['agents', 'list', '--json'])).find((a) => a.isDefault)?.id; } catch {}
 }
@@ -116,6 +120,16 @@ const account = {
   streaming: { mode: 'progress', progress: { toolProgress: false } },
   ...(privateNet ? { network: { dangerouslyAllowPrivateNetwork: true } } : {}),
 };
+// 같은 이름 계정이 이미 다른 마터모스트 사용자로 붙어 있으면 덮어쓰지 않는다 — 남의 봇 연결을 끊는 사고 막기 (12/21). 바꾸려면 --replace
+if (!args.replace) {
+  let prevTok;
+  try { prevTok = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))?.channels?.mattermost?.accounts?.[ACCOUNT]?.botToken; } catch {}
+  if (typeof prevTok === 'string' && prevTok && prevTok !== token) {
+    const who = async (t) => { try { return (await (await fetch(`${url}/api/v4/users/me`, { headers: { Authorization: `Bearer ${t}` } })).json())?.username; } catch { return undefined; } };
+    const [prevUser, myUser] = [await who(prevTok), await who(token)];
+    if (prevUser && myUser && prevUser !== myUser) finish({ ok: false, error: `${ACCOUNT} 계정은 이미 @${prevUser}로 붙어 있어(나는 @${myUser}). 남의 봇 자리 같아서 안 덮어썼어. --agent가 내 것인지 확인해 줘.`, backup });
+  }
+}
 const accounts = { [ACCOUNT]: account };
 // 옛 이름(village·mm-<agentId> 등)으로 내가 이 서버에 붙어 있으면 지운다 — 같은 봇이 두 번 붙어 답이 두 번 나가지 않게.
 // 토큰은 config get에서 가려지니 서버 주소 + 나한테 묶였는지로 본다(아무한테도 안 묶인 village는 봇 하나뿐인 게이트웨이의 내 것)

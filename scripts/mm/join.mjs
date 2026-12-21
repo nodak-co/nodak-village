@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
-  if (a.startsWith('--')) args[a.slice(2)] = process.argv[i + 1]?.startsWith('--') ? true : process.argv[++i];
+  if (a.startsWith('--')) args[a.slice(2)] = process.argv[i + 1] === undefined || process.argv[i + 1].startsWith('--') ? true : process.argv[++i];
 }
 const envPath = args.env || './.env';
 const die = (msg) => { console.log(JSON.stringify({ ok: false, error: msg }, null, 2)); process.exit(1); };
