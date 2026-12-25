@@ -18,7 +18,7 @@ const frame = (s) => {
   return Buffer.concat([head, b]);
 };
 
-export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, claudeMode, sessions } = {}) {
+export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, claudeMode, sessions, env = {}, wait = 10e3 } = {}) {
   const lab = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nodak-listen-test-')));
   const work = path.join(lab, 'work'), home = path.join(lab, 'home');
   fs.mkdirSync(work); fs.mkdirSync(home);
@@ -72,21 +72,21 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
   const child = spawn(process.execPath, [LISTEN, '--env', envFile, '--dir', work, ...cli], {
     cwd: work,
     env: { HOME: home, USER: 'tester', PATH: `${path.join(HERE, 'fake-bin')}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
-      NODAK_MM_TOKEN: SECRETS.token, NODAK_MM_PASSWORD: SECRETS.pass, VILLAGE_KEY: SECRETS.env, ANTHROPIC_API_KEY: 'fake-login' },
+      NODAK_MM_TOKEN: SECRETS.token, NODAK_MM_PASSWORD: SECRETS.pass, VILLAGE_KEY: SECRETS.env, ANTHROPIC_API_KEY: 'fake-login', ...env },
   });
   let log = '';
   child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   await Promise.race([wsReady, new Promise((_, no) => child.on('exit', () => no(new Error(`listen.mjs 가 꺼짐: ${log}`))))]);
 
   return {
-    work, envFile, lookup, add,
+    work, home, envFile, lookup, add,
     calls: () => { try { return fs.readFileSync(path.join(lab, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } },
     /** 글을 올리고 봇의 답을 기다린다. 답이 없으면 null */
     async say(user_id, message, { root_id = '', dm = false, props } = {}) {
       const post = add({ user_id, root_id, message, props, channel_id: dm ? `dm-${user_id}` : 'town' });
       const before = posts.length;
       sock.write(frame(JSON.stringify({ event: 'posted', data: { channel_type: dm ? 'D' : 'O', post: JSON.stringify(post) } })));
-      for (let i = 0; i < 200 && posts.length === before; i++) await sleep(50);
+      for (let i = 0; i < wait / 50 && posts.length === before; i++) await sleep(50);
       return { post, answer: posts.slice(before).find((p) => p.user_id === ME)?.message ?? null };
     },
     async close() { child.kill('SIGKILL'); sock?.destroy(); server.closeAllConnections(); server.close(); fs.rmSync(lab, { recursive: true, force: true }); },

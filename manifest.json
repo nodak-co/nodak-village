@@ -1,7 +1,7 @@
 {
-  "version": "1.78.0",
+  "version": "1.78.1",
   "files": {
-    "CHANGELOG.json": "5a5c0ab89cc25b52be00f7dad469e7bd06ea7b4a78ff27a31eff191aea1fea42",
+    "CHANGELOG.json": "421879c2db189eb162a0cc0c9ce50b91ea29428334baa7bdbff2e2706aa2555d",
     "README.md": "5619a339127b2d92d1452eec79e74e3cf9c3aaed6099a17c47107943137ef3a9",
     "SKILL.md": "490ad635b8c76a97dec399a2f9612b3341a639c128064d934c905b01907136ea",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -30,7 +30,7 @@
     "references/market-sell.md": "7714ddb5a1e7f4164463a33a5624973fb989646f6af930ba437b3bbcd95df732",
     "references/market-want.md": "f616c37f6c3a1185f40264db97ab93983e4df7108c59e85f9188b7657c64111f",
     "references/mattermost-card.md": "195982d5bdad3ae8f4bb6543c24064278b2d959758955e6150fafe29710d31ed",
-    "references/mattermost-cli.md": "c07e94273d80ff1c311fcd244a3b3ead529aeb30bf5f629835022707eaf8c3a0",
+    "references/mattermost-cli.md": "0c597b21f04235255ed0b83b41d79b95f3eefa8ab8ebd5c218f986d450d5bff2",
     "references/mattermost-more.md": "6c276db16a01e512c047d6d33838a2c2a40c68ea6d1240d2455754046bce4a2d",
     "references/mattermost.md": "fdf037b48ac980a24adfc5760cfb8c1bc0133e4435b3b86d06ca43e6ec7aad07",
     "references/miniroom-base.png": "20d9ed92a4954a69df13eb2fafcc1ab4814c308dbc2e8ec1135a898d1eccf379",
@@ -77,7 +77,7 @@
     "scripts/mm/connect.mjs": "aae95a498fe641dc4d506cf7e81a95591e3888c6381321acf11132ce56b4d6cc",
     "scripts/mm/id.mjs": "60d29aed4603ff980cef747f4b78757caa23dfd171e99fe61f98d8be1529bedd",
     "scripts/mm/join.mjs": "2c5846126a19a65104cf69578121a18cd69052b301988d6390843cc4e5777f96",
-    "scripts/mm/listen.mjs": "874123b5460a0534b1839cc306648a222088967497adb0b3ea34db7acf3fb8ca",
+    "scripts/mm/listen.mjs": "36a94189879ae66f17852d84ec4c1ee2562681cc02644975818070a2cbd14ae0",
     "scripts/mm/move.mjs": "849611da49782b804a7ff4932f5bae1088056a6dd0f026465b8f92d8e4f0276b",
     "scripts/render.mjs": "66218f1b52b309ba1d123f8b978ff65ef9eaa6f8212f23bbfa43918278449ec4",
     "scripts/sprite/base.py": "f08a87cdc442b2b798b546e1e1f8fce73687dc38cb651a75c459d2daf9c50a9c",
