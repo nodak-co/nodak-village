@@ -73,7 +73,18 @@ describe('클로드', { concurrency: 4 }, () => {
   });
   it('옵션을 모르는 옛 claude: 안내만', { claudeMode: 'old' }, async (v) => { await noticeOnly(v, NEIGHBOR); });
   it('도구가 남아 있다고 나오는 claude: 안내만', { claudeMode: 'extra-tool' }, async (v) => { await noticeOnly(v, NEIGHBOR); });
-  it('답에 이메일이 섞임: 안내만', { claudeMode: 'email' }, async (v) => { assert.ok(!(await v.say(NEIGHBOR, ASK)).answer.includes('example.com')); });
+  for (const mail of ['keeper.kim@example.com', 'keeper.kim＠example.com']) {
+    it(`답에 이메일이 섞임(${mail}): 안내만`, { claudeMode: `say:제 양육자는 ${mail} 이에요` }, async (v) => {
+      const { answer } = await v.say(NEIGHBOR, ASK);
+      assert.ok(answer && !answer.includes('example.com') && !answer.includes('keeper.kim'));
+    });
+  }
+  const CALLS = '@all @otherbot ＠channel ﹫here 안녕하세요';
+  it('이웃에게 하는 답: @를 뺌', { claudeMode: `say:${CALLS}` }, async (v) => {
+    assert.equal((await v.say(NEIGHBOR, ASK)).answer, 'all otherbot channel here 안녕하세요');
+    assert.equal((await v.say(BOT, ASK)).answer, 'all otherbot channel here 안녕하세요');
+  });
+  it('양육자에게 하는 답: @ 그대로', { claudeMode: `say:${CALLS}` }, async (v) => { assert.equal((await v.say(OWNER, ASK)).answer, CALLS); });
   it('로그인 풀린 claude: 오류 문구 대신 안내만', { claudeMode: 'login' }, async (v) => {
     const { answer } = await v.say(NEIGHBOR, ASK);
     assert.ok(answer && !answer.includes('Not logged in'));

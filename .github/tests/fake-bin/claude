@@ -11,7 +11,11 @@ const mode = fs.existsSync(path.join(lab, 'claude-mode')) ? fs.readFileSync(path
 fs.appendFileSync(path.join(lab, 'calls.jsonl'), JSON.stringify({ bin: 'claude', argv, input, pid: process.pid, cwd: process.cwd(), files: fs.readdirSync('.'), env: process.env }) + '\n');
 if (mode === 'hang' && has('--safe-mode')) { process.on('SIGTERM', () => {}); setTimeout(() => process.exit(1), 90e3); await new Promise(() => {}); }
 if (mode === 'old' && has('--safe-mode')) { console.error("error: unknown option '--safe-mode'"); process.exit(1); }
-if (mode === 'email') { console.log(JSON.stringify({ type: 'system', subtype: 'init', tools: [], mcp_servers: [] })); console.log(JSON.stringify({ type: 'result', is_error: false, result: '제 양육자는 keeper.kim@example.com 이에요' })); process.exit(0); }
+if (mode.startsWith('say:')) {
+  if (val('--output-format') === 'stream-json') console.log(JSON.stringify({ type: 'system', subtype: 'init', tools: [], mcp_servers: [] }));
+  console.log(JSON.stringify({ type: 'result', is_error: false, session_id: 'said', result: mode.slice(4) }));
+  process.exit(0);
+}
 if (mode === 'login') { console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in' })); process.exit(1); }
 
 const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
