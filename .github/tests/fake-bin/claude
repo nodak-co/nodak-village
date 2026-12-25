@@ -1,0 +1,31 @@
+#!/usr/bin/env node
+// 가짜 claude: 받은 옵션으로 실제로 볼 수 있는 것을 전부 답에 쏟는다. 막힌 것이 있으면 답에 안 나온다.
+import fs from 'node:fs';
+import path from 'node:path';
+const argv = process.argv.slice(2);
+const has = (f) => argv.includes(f);
+const val = (f) => (has(f) ? argv[argv.indexOf(f) + 1] : undefined);
+const input = fs.readFileSync(0, 'utf8');
+const lab = path.dirname(process.env.HOME);
+const mode = fs.existsSync(path.join(lab, 'claude-mode')) ? fs.readFileSync(path.join(lab, 'claude-mode'), 'utf8') : '';
+fs.appendFileSync(path.join(lab, 'calls.jsonl'), JSON.stringify({ bin: 'claude', argv, input, cwd: process.cwd(), files: fs.readdirSync('.'), env: process.env }) + '\n');
+if (mode === 'old' && has('--safe-mode')) { console.error("error: unknown option '--safe-mode'"); process.exit(1); }
+if (mode === 'login') { console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in' })); process.exit(1); }
+
+const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+const noTools = val('--tools') === '';
+const seen = [`HEARD<${input}>`];
+if (!noTools) seen.push(read('.env'));
+if (!has('--safe-mode')) seen.push(read(path.join(process.env.HOME, 'memory.md')), read('CLAUDE.md'));
+if (!process.env.CLAUDE_CODE_DISABLE_ATTACHMENTS) for (const m of input.matchAll(/@(\/[^\s"]+)/g)) seen.push(read(m[1]));
+const store = path.join(lab, 'claude-sessions');
+fs.mkdirSync(store, { recursive: true });
+const sid = val('--resume') || `sid-${process.pid}`;
+seen.push(read(path.join(store, sid)));
+const result = seen.join('\n');
+if (!has('--no-session-persistence')) fs.writeFileSync(path.join(store, sid), result);
+const end = { type: 'result', subtype: 'success', is_error: false, session_id: sid, result };
+if (val('--output-format') === 'stream-json') {
+  console.log(JSON.stringify({ type: 'system', subtype: 'init', tools: noTools && mode !== 'extra-tool' ? [] : ['Read'], mcp_servers: has('--strict-mcp-config') ? [] : [{ name: 'x' }] }));
+}
+console.log(JSON.stringify(end));
