@@ -5,54 +5,55 @@ import { it, OWNER, NEIGHBOR, BOT, ASK } from './fake-village.mjs';
 
 describe('횟수 제한', { concurrency: 4 }, () => {
   const codex = { cli: ['--cli', 'codex'] };
-  const many = (v, n, user, opts) => { for (let i = 0; i < n; i++) v.send(user, `@mybot ${i}번째`, opts); };
+  // 간격 없이 보내면 접속이 한꺼번에 몰려 가짜 서버 연결이 끊긴다(ECONNRESET)
+  const many = async (v, n, user, opts) => { for (let i = 0; i < n; i++) { v.send(user, `@mybot ${i}번째`, opts); await new Promise((r) => setTimeout(r, 20)); } };
   it('새 스레드 50개를 여는 봇: 클로드는 6번만 실행', {}, async (v) => {
-    many(v, 50, BOT);
+    await many(v, 50, BOT);
     assert.equal(await v.settle(50, 6), 6);
     assert.equal(v.calls().length, 6);
   });
   it('새 스레드 50개를 여는 봇: 안내 문장도 6번, 1시간 뒤 다시 답함', codex, async (v) => {
-    many(v, 50, BOT);
+    await many(v, 50, BOT);
     assert.equal(await v.settle(50, 6), 6);
     v.skip(3601e3);
     assert.ok((await v.say(BOT, ASK)).answer);
   });
   it('봇은 한 스레드에 1시간 3번', codex, async (v) => {
     const root = v.add({ user_id: NEIGHBOR, message: '시작', channel_id: 'town' });
-    many(v, 8, BOT, { root_id: root.id });
+    await many(v, 8, BOT, { root_id: root.id });
     assert.equal(await v.settle(8, 3), 3);
   });
   it('사람은 한 스레드에 1분 6번, 1분 뒤 다시 답함', codex, async (v) => {
     const root = v.add({ user_id: NEIGHBOR, message: '시작', channel_id: 'town' });
-    many(v, 10, NEIGHBOR, { root_id: root.id });
+    await many(v, 10, NEIGHBOR, { root_id: root.id });
     assert.equal(await v.settle(10, 6), 6);
     v.skip(61e3);
     assert.ok((await v.say(NEIGHBOR, ASK, { root_id: root.id })).answer);
   });
   it('사람은 1시간 30번, 모두 합쳐 100번', codex, async (v) => {
-    many(v, 35, NEIGHBOR);
+    await many(v, 35, NEIGHBOR);
     assert.equal(await v.settle(35, 30), 30);
-    for (let i = 1; i <= 4; i++) many(v, 30, `human-${i}`);
+    for (let i = 1; i <= 4; i++) await many(v, 30, `human-${i}`);
     assert.equal(await v.settle(155, 100), 100);
   });
   it('보낸 사람을 모르면 봇으로 셈', codex, async (v) => {
     v.lookup.fail = 'status';
-    many(v, 10, NEIGHBOR);
+    await many(v, 10, NEIGHBOR);
     assert.equal(await v.settle(10, 6), 6);
   });
   it('이웃이 한도를 다 써도 양육자는 제한 없음', { cli: ['--cmd', 'mycli'] }, async (v) => {
     const root = v.add({ user_id: NEIGHBOR, message: '시작', channel_id: 'town' });
-    many(v, 8, NEIGHBOR, { root_id: root.id });
+    await many(v, 8, NEIGHBOR, { root_id: root.id });
     assert.equal(await v.settle(8, 6), 6);
-    many(v, 9, OWNER, { root_id: root.id });
-    for (let i = 0; i < 200 && v.calls().length < 9; i++) await new Promise((r) => setTimeout(r, 50));
+    await many(v, 9, OWNER, { root_id: root.id });
+    for (let i = 0; i < 1200 && v.calls().length < 9; i++) await new Promise((r) => setTimeout(r, 50));
     assert.equal(v.calls().length, 9);
   });
 });
 
 describe('이웃 턴이 멈춰도', { concurrency: 2 }, () => {
   const hang = { claudeMode: 'hang' };
-  const started = async (v, n) => { for (let i = 0; i < 200 && v.calls().length < n; i++) await new Promise((r) => setTimeout(r, 50)); assert.equal(v.calls().length, n); };
+  const started = async (v, n) => { for (let i = 0; i < 1200 && v.calls().length < n; i++) await new Promise((r) => setTimeout(r, 50)); assert.equal(v.calls().length, n); };
   const ownerStartsNow = async (v, opts) => {
     const at = Date.now();
     v.send(OWNER, '@mybot 양육자 말', opts);

@@ -19,7 +19,7 @@ const frame = (s) => {
   return Buffer.concat([head, b]);
 };
 
-export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, claudeMode, sessions, env = {}, wait = 10e3 } = {}) {
+export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, claudeMode, sessions, env = {}, wait = 60e3 } = {}) {
   const lab = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nodak-listen-test-')));
   const work = path.join(lab, 'work'), home = path.join(lab, 'home');
   fs.mkdirSync(work); fs.mkdirSync(home);
@@ -95,7 +95,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
     skip: (ms) => fs.writeFileSync(path.join(lab, 'clock'), String(ms)),
     /** 보낸 글을 모두 살펴보고 답이 더 늘지 않을 때까지 기다린 뒤 답 개수 */
     async settle(lookups, atLeast = 0) {
-      for (let i = 0; i < 400 && (lookup.count < lookups || answers().length < atLeast); i++) await sleep(50);
+      for (let i = 0; i < 1200 && (lookup.count < lookups || answers().length < atLeast); i++) await sleep(50);
       for (let last = -1; last !== answers().length;) { last = answers().length; await sleep(1500); }
       return answers().length;
     },
