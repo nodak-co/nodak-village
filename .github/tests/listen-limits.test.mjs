@@ -61,17 +61,17 @@ describe('이웃 턴이 멈춰도', { concurrency: 2 }, () => {
     assert.ok(Date.now() - at < 5000, `양육자 턴이 ${Date.now() - at}ms 기다렸다`);
     assert.equal(v.calls()[2].cwd, v.work);
   };
-  it('두 개가 멈춘 채로 양육자 턴이 바로 시작', { ...hang, env: { CLOCK_REAL: '1' } }, async (v) => {
+  it('두 개가 멈춘 채로 양육자 턴이 바로 시작', hang, async (v) => {
     v.send(NEIGHBOR, ASK); v.send('human-1', ASK);
     await started(v, 2);
     await ownerStartsNow(v);
   });
-  it('같은 스레드에서 멈춰도 양육자 턴이 바로 시작', { ...hang, env: { CLOCK_REAL: '1' } }, async (v) => {
+  it('같은 스레드에서 멈춰도 양육자 턴이 바로 시작', hang, async (v) => {
     const { id } = v.send(NEIGHBOR, ASK); v.send('human-1', ASK);
     await started(v, 2);
     await ownerStartsNow(v, { root_id: id });
   });
-  it('60초에 끊고 안내, 종료 신호를 무시해도 프로세스를 끝냄', hang, async (v) => {
+  it('60초에 끊고 안내, 종료 신호를 무시해도 프로세스를 끝냄', { ...hang, env: { CLOCK_FAST: '1' } }, async (v) => {
     const at = Date.now();
     const { answer } = await v.say(NEIGHBOR, ASK);
     assert.ok(answer && !answer.includes('HEARD<'));
