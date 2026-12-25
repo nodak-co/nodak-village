@@ -146,8 +146,8 @@ async function askGuest(prompt) {
       return GUEST_NOTICE;
     }
     const text = String(result.result || '').trim();
-    if (/[\w.+-]+@[\w-]+\.\w/.test(text)) { log('이웃 턴 — 답에 이메일이 있어 안내로 대신함'); return GUEST_NOTICE; }
-    return text;
+    if (/[\w.+-]+[@＠﹫][\w-]+\.\w/.test(text)) { log('이웃 턴 — 답에 이메일이 있어 안내로 대신함'); return GUEST_NOTICE; }
+    return text.replace(/[@＠﹫]/g, '').trim(); // 이메일 검사 뒤에 뺀다 — 먼저 빼면 주소를 못 알아본다
   } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
 }
 
