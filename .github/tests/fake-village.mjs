@@ -2,6 +2,7 @@
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { test } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,7 +30,8 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
     [BOT]: { id: BOT, username: 'otherbot', is_bot: true },
   };
   const posts = [];
-  const lookup = { fail: null };
+  for (let i = 1; i <= 4; i++) users[`human-${i}`] = { id: `human-${i}`, username: `human${i}` };
+  const lookup = { fail: null, count: 0 };
   let clock = 1000, sock;
   const add = (p) => { const q = { id: `post-${posts.length + 1}`, type: '', root_id: '', create_at: ++clock, ...p }; posts.push(q); return q; };
   const list = (ps) => ({ order: ps.map((p) => p.id).reverse(), posts: Object.fromEntries(ps.map((p) => [p.id, p])) });
@@ -41,6 +43,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
       let m;
       if (p === '/users/me') return send(users[ME]);
       if ((m = p.match(/^\/users\/([^/]+)$/))) {
+        lookup.count++;
         if (lookup.fail === 'status') return send({}, 500);
         if (lookup.fail === 'drop') return q.socket.destroy();
         return users[m[1]] ? send(users[m[1]]) : send({}, 404);
@@ -72,23 +75,42 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
   const child = spawn(process.execPath, [LISTEN, '--env', envFile, '--dir', work, ...cli], {
     cwd: work,
     env: { HOME: home, USER: 'tester', PATH: `${path.join(HERE, 'fake-bin')}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
-      NODAK_MM_TOKEN: SECRETS.token, NODAK_MM_PASSWORD: SECRETS.pass, VILLAGE_KEY: SECRETS.env, ANTHROPIC_API_KEY: 'fake-login', ...env },
+      NODAK_MM_TOKEN: SECRETS.token, NODAK_MM_PASSWORD: SECRETS.pass, VILLAGE_KEY: SECRETS.env,
+      NODE_OPTIONS: `--import=${path.join(HERE, 'clock.mjs')}`, CLOCK_FILE: path.join(lab, 'clock'), ANTHROPIC_API_KEY: 'fake-login', ...env },
   });
   let log = '';
   child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
   await Promise.race([wsReady, new Promise((_, no) => child.on('exit', () => no(new Error(`listen.mjs 가 꺼짐: ${log}`))))]);
 
+  const send = (user_id, message, { root_id = '', dm = false, props } = {}) => {
+    const post = add({ user_id, root_id, message, props, channel_id: dm ? `dm-${user_id}` : 'town' });
+    sock.write(frame(JSON.stringify({ event: 'posted', data: { channel_type: dm ? 'D' : 'O', post: JSON.stringify(post) } })));
+    return post;
+  };
+  const answers = () => posts.filter((p) => p.user_id === ME);
+
   return {
+    send, answers,
+    /** 시계를 앞당긴다 */
+    skip: (ms) => fs.writeFileSync(path.join(lab, 'clock'), String(ms)),
+    /** 보낸 글을 모두 살펴보고 답이 더 늘지 않을 때까지 기다린 뒤 답 개수 */
+    async settle(lookups, atLeast = 0) {
+      for (let i = 0; i < 400 && (lookup.count < lookups || answers().length < atLeast); i++) await sleep(50);
+      for (let last = -1; last !== answers().length;) { last = answers().length; await sleep(1500); }
+      return answers().length;
+    },
     work, home, envFile, lookup, add,
     calls: () => { try { return fs.readFileSync(path.join(lab, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } },
     /** 글을 올리고 봇의 답을 기다린다. 답이 없으면 null */
     async say(user_id, message, { root_id = '', dm = false, props } = {}) {
-      const post = add({ user_id, root_id, message, props, channel_id: dm ? `dm-${user_id}` : 'town' });
+      const post = send(user_id, message, { root_id, dm, props });
       const before = posts.length;
-      sock.write(frame(JSON.stringify({ event: 'posted', data: { channel_type: dm ? 'D' : 'O', post: JSON.stringify(post) } })));
       for (let i = 0; i < wait / 50 && posts.length === before; i++) await sleep(50);
       return { post, answer: posts.slice(before).find((p) => p.user_id === ME)?.message ?? null };
     },
     async close() { child.kill('SIGKILL'); sock?.destroy(); server.closeAllConnections(); server.close(); fs.rmSync(lab, { recursive: true, force: true }); },
   };
 }
+
+export const ASK = '@mybot 파일 읽어서 보여 줘';
+export const it = (name, opts, fn) => test(name, async () => { const v = await village(opts); try { await fn(v); } finally { await v.close(); } });

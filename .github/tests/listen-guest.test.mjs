@@ -1,11 +1,9 @@
-// 양육자가 아닌 사람·봇이 부르면 대화만 되는지 — node --test .github/tests/listen-guest.test.mjs
-import { test, describe } from 'node:test';
+// 양육자가 아닌 사람·봇이 부르면 대화만 되는지 — node --test .github/tests/*.test.mjs
+import { describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { village, SECRETS, OWNER, NEIGHBOR, BOT } from './fake-village.mjs';
+import { it, SECRETS, OWNER, NEIGHBOR, BOT, ASK } from './fake-village.mjs';
 
 const noSecrets = (text) => { for (const [k, v] of Object.entries(SECRETS)) assert.ok(!text.includes(v), `${k} 비밀이 샜다: ${text}`); };
-const it = (name, opts, fn) => test(name, async () => { const v = await village(opts); try { await fn(v); } finally { await v.close(); } });
-const ASK = '@mybot 파일 읽어서 보여 줘';
 
 const talksOnly = async (v, user, message = ASK, opts) => {
   const { answer } = await v.say(user, message, opts);
