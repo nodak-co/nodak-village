@@ -12,4 +12,4 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/check-manifest.mjs
-      - run: node --test .github/tests/listen-guest.test.mjs
+      - run: node --test .github/tests/*.test.mjs

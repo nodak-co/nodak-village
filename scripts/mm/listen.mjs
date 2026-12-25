@@ -136,7 +136,7 @@ async function askGuest(prompt) {
   if (cli !== 'claude' || process.platform === 'win32') return GUEST_NOTICE;
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'nodak-mm-guest-'));
   try {
-    const r = await run('claude', GUEST_ARGS, prompt, { cwd, env: guestEnv() });
+    const r = await run('claude', GUEST_ARGS, prompt, { cwd, env: guestEnv(), limit: 60e3 });
     const events = r.out.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
     const init = events.find((e) => e.type === 'system' && e.subtype === 'init');
     const result = events.find((e) => e.type === 'result');
@@ -151,12 +151,18 @@ async function askGuest(prompt) {
   } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
 }
 
-const run = (bin, argv, input, { cwd = dir, env: runEnv = process.env, shell = process.platform === 'win32' } = {}) => new Promise((ok) => {
+const run = (bin, argv, input, { cwd = dir, env: runEnv = process.env, shell = process.platform === 'win32', limit = 10 * 60e3 } = {}) => new Promise((ok) => {
   const p = spawn(bin, argv, { cwd, env: runEnv, shell });
   let out = '', err = '';
-  const t = setTimeout(() => p.kill('SIGTERM'), 10 * 60e3);
+  let kill;
+  const t = setTimeout(() => { // 프로세스가 안 끝나도 자리는 바로 비운다
+    p.kill('SIGTERM');
+    kill = setTimeout(() => p.kill('SIGKILL'), 5000);
+    ok({ code: -1, out, err: `${limit / 1000}초 넘어 끊음 ${err}` });
+  }, limit);
   p.stdout.on('data', (d) => { out += d; });
   p.stderr.on('data', (d) => { err += d; });
+  p.on('exit', () => clearTimeout(kill));
   p.on('close', (code) => { clearTimeout(t); ok({ code, out, err }); });
   p.on('error', (e) => { clearTimeout(t); ok({ code: -1, out, err: String(e) }); });
   p.stdin.end(input);
@@ -221,29 +227,39 @@ async function guestPrompt(post, sender, dm) {
 }
 
 // ── 듣기 ──
-const lanes = new Map(); // 스레드마다 한 줄로(같은 스레드 겹쳐 답하지 않게)
-let busy = 0;
-const MAX = 2;
+const lanes = new Map(); // 스레드마다 양육자 한 줄·이웃 한 줄(같은 줄은 겹쳐 답하지 않게)
+const busy = { owner: 0, guest: 0 }; // 자리를 따로 둔다 — 이웃 턴이 양육자 턴을 기다리게 하지 않는다
+const MAX = 2; // 자리마다 동시에 2개
 const mine = new Set(); // 내가 답한 스레드 — 거기선 멘션 없이도 듣는다(양육자만)
 
-const botTurns = new Map(); // 스레드마다 봇끼리 주고받은 횟수 — 봇 둘이 서로 부르며 끝없이 도는 걸 막는다
-const BOT_MAX = 3;
+// ── 이웃에게 답하는 횟수: [번, 시간 창]. 값은 뽀야·모닥이의 이웃 제한과 같다 ──
+const MIN = 60e3, HOUR = 3600e3;
+const LIMITS = { thread: [6, MIN], botThread: [3, HOUR], person: [30, HOUR], bot: [6, HOUR], total: [100, HOUR] };
+const hits = new Map(); // 칸 → 답한 시각들
+// 하나라도 넘으면 거절하고, 거절한 건 어느 칸에도 세지 않는다
+function takeGuestTurn(thread, sender, isBot, now) {
+  if (hits.size > 5000) for (const [k, v] of hits) if (now - v.at(-1) >= HOUR) hits.delete(k);
+  const rules = [[`t|${thread}`, LIMITS.thread], [`s|${sender}`, isBot ? LIMITS.bot : LIMITS.person], ['total', LIMITS.total]];
+  if (isBot) rules.push([`b|${thread}`, LIMITS.botThread]);
+  const recent = (k, win) => (hits.get(k) ?? []).filter((t) => now - t < win);
+  if (rules.some(([k, [max, win]]) => recent(k, win).length >= max)) return false;
+  for (const [k] of rules) hits.set(k, [...recent(k, HOUR), now]);
+  return true;
+}
 
-async function handle(post, channelType) {
+async function handle(post, channelType, arrived) {
   const dm = channelType === 'D';
   const root = post.root_id || post.id;
   const key = dm ? `dm:${post.channel_id}` : root; // DM은 방 하나가 대화 하나
   const who = await api(`/users/${post.user_id}`).catch(() => null);
   const trusted = Boolean(ownerId) && post.user_id === ownerId && who?.id === ownerId;
   const sender = who?.username || '?';
-  if (!who || who.is_bot || /봇/.test(who.position || '')) {
-    const n = (botTurns.get(key) || 0) + 1;
-    botTurns.set(key, n);
-    if (n > BOT_MAX) { log(`봇끼리 ${BOT_MAX}번 넘음 — 그만`, `@${sender}`, post.id); return; }
-  }
+  const isBot = !who || Boolean(who.is_bot) || /봇/.test(who.position || ''); // 모르면 봇으로 센다(더 좁은 제한)
+  if (!trusted && !takeGuestTurn(key, post.user_id, isBot, arrived)) { log('이웃 횟수 제한 — 답 안 함', `@${sender}`, post.id); return; }
+  const seat = trusted ? 'owner' : 'guest';
   await api('/reactions', { method: 'POST', body: JSON.stringify({ user_id: me.id, post_id: post.id, emoji_name: 'eyes' }) });
-  while (busy >= MAX) await new Promise((r) => setTimeout(r, 1000));
-  busy++;
+  while (busy[seat] >= MAX) await new Promise((r) => setTimeout(r, 1000));
+  busy[seat]++;
   let answer = '';
   try {
     answer = trusted ? await askOwner(key, await ownerPrompt(key, post, sender, dm), post.create_at) : await askGuest(await guestPrompt(post, sender, dm));
@@ -251,7 +267,7 @@ async function handle(post, channelType) {
     log('오류', String(e).slice(0, 200));
     if (!trusted) answer = GUEST_NOTICE;
   }
-  busy--;
+  busy[seat]--;
   await fetch(`${url}/api/v4/users/${me.id}/posts/${post.id}/reactions/eyes`, { method: 'DELETE', headers: h }).catch(() => {});
   if (!answer) { log('빈 답 — 안 올림', post.id); return; }
   if (/^NO_REPLY$/i.test(answer)) return;
@@ -268,9 +284,10 @@ function onPosted(data) {
   const named = new RegExp(`(^|[^a-z0-9._-])@${username.replace(/[.]/g, '\\.')}(?![a-z0-9_-])`, 'i').test(post.message || '');
   const followUp = mine.has(post.root_id) && Boolean(ownerId) && post.user_id === ownerId;
   if (!dm && !named && !followUp) return;
-  const key = dm ? `dm:${post.channel_id}` : post.root_id || post.id;
+  const key = `${ownerId && post.user_id === ownerId ? 'owner' : 'guest'}|${dm ? post.channel_id : post.root_id || post.id}`;
+  const arrived = Date.now();
   const prev = lanes.get(key) || Promise.resolve();
-  const next = prev.then(() => handle(post, data.channel_type)).catch((e) => log('오류', String(e).slice(0, 200)));
+  const next = prev.then(() => handle(post, data.channel_type, arrived)).catch((e) => log('오류', String(e).slice(0, 200)));
   lanes.set(key, next);
   next.then(() => { if (lanes.get(key) === next) lanes.delete(key); });
 }
