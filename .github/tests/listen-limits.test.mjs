@@ -5,7 +5,6 @@ import { it, OWNER, NEIGHBOR, BOT, ASK } from './fake-village.mjs';
 
 describe('횟수 제한', { concurrency: 4 }, () => {
   const codex = { cli: ['--cli', 'codex'] };
-  // 간격 없이 보내면 접속이 한꺼번에 몰려 가짜 서버 연결이 끊긴다(ECONNRESET)
   const many = async (v, n, user, opts) => { for (let i = 0; i < n; i++) { v.send(user, `@mybot ${i}번째`, opts); await new Promise((r) => setTimeout(r, 20)); } };
   it('새 스레드 50개를 여는 봇: 클로드는 6번만 실행', {}, async (v) => {
     await many(v, 50, BOT);

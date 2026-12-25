@@ -54,6 +54,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
       return send({});
     });
   });
+  server.keepAliveTimeout = 0; // 쉬던 연결을 서버가 먼저 끊으면 느린 컴퓨터에서 ECONNRESET 이 난다
   const wsReady = new Promise((ok) => server.on('upgrade', (q, s) => {
     const key = createHash('sha1').update(q.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
     s.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${key}\r\n\r\n`);
