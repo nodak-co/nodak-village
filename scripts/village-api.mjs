@@ -163,6 +163,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { selfUpdate } from "./_selfupdate.mjs";
 
+// 이 명령이 시작한 때. 업데이트를 받고 다시 도는 중이면 받기 전의 때를 _selfupdate.mjs 가 넘겨준다. 이 명령이 부르는 다른 명령에는 안 남긴다
+const STARTED_AT = Number(process.env.VILLAGE_STARTED_AT) || Date.now() - process.uptime() * 1000;
+delete process.env.VILLAGE_STARTED_AT;
 // 스킬 저절로 최신 유지 — 한 시간에 한 번 확인, 고친 데 있으면 안 덮어씀 (_selfupdate.mjs). `update`는 바로 확인
 const updated = await selfUpdate({ force: process.argv[2] === "update" });
 if (process.argv[2] === "update") { console.log({ latest: "노닥빌리지 스킬 최신이야", skip: "자동 업데이트가 꺼져 있거나 개발본이야", offline: "깃허브에 못 닿았어. 지금 버전 그대로야" }[updated] || ""); process.exit(0); }
@@ -511,12 +514,12 @@ async function sendOnce(path, body, { tries = 1, timeout, day = "" } = {}) {
 }
 // 이번에 쓸 요청 번호. 파일은 <해시>.<순번>, 답을 받으면 <해시>.<순번>.done 이 하나 더 생긴다(고친 때 = 끝난 때)
 //   이 명령이 시작한 뒤에 끝난 번호는 겹쳐 돈 같은 명령의 것이라 그대로 쓴다. 순번 파일은 먼저 만든 쪽만 성공하고 이름이 안 바뀌어서, 동시에 돌아도 번호가 하나다
+//   끝난 파일도 지우지 않는다 — 지우면 순번이 처음으로 돌아가, 동시에 돌던 쪽이 방금 만든 번호까지 지우거나 못 볼 수 있다
 async function requestNo(dir, name) {
-  const startedAt = Date.now() - process.uptime() * 1000, mtime = (f) => statSync(f, { throwIfNoEntry: false })?.mtimeMs;
-  for (const f of readdirSync(dir)) if (f.endsWith(".done") && mtime(join(dir, f)) < startedAt - 30 * 864e5) for (const x of [f.slice(0, -5), f]) rmSync(join(dir, x), { force: true }); // 답을 받고 30일 지난 것 정리
+  const mtime = (f) => statSync(f, { throwIfNoEntry: false })?.mtimeMs;
   for (let wait = 0; ; ) {
     const last = Math.max(0, ...readdirSync(dir).filter((f) => f.startsWith(`${name}.`)).map((f) => Number(f.split(".")[1]) || 0)), at = join(dir, `${name}.${last}`);
-    if (!last || mtime(`${at}.done`) < startedAt) {
+    if (!last || mtime(`${at}.done`) < STARTED_AT) {
       const file = join(dir, `${name}.${last + 1}`), rid = `b${Date.now().toString(36)}${randomBytes(6).toString("hex")}`; // 24자 안 — 이용권은 서버가 앞 24자만 본다
       try { writeFileSync(file, rid, { flag: "wx", mode: 0o600 }); return { file, rid }; } catch (e) { if (e.code !== "EEXIST") throw e; }
       continue; // 다른 쪽이 먼저 만들었다
