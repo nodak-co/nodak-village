@@ -85,7 +85,7 @@ test("열쇠가 거절되면 새로 받으라고 하고 답을 보내지 않는�
   fault = { op: "say", status: 403 }; assert.match((await reply()).err, /새로 받기/); assert.equal(bots().length, 0);
 });
 test("영화관이 닫혔거나 아직 없는 서버면 할 일 없음으로 끝난다", async () => {
-  for (const f of [{ status: 404 }, { old: true }]) { fault = { op: "waiting", ...f }; const r = await run(["owner-talk"]); assert.equal(r.code, 0); assert.match(r.out, /열려 있지 않아/); }
+  for (const f of [{ status: 404 }, { status: 405 }, { old: true }]) { fault = { op: "waiting", ...f }; const r = await run(["owner-talk"]); assert.equal(r.code, 0); assert.match(r.out, /열려 있지 않아/); }
   for (const f of [{ status: 404 }, { old: true }]) { fault = { op: "read", ...f }; assert.notEqual((await reply()).code, 0); } assert.equal(bots().length, 0);
 });
 test("서버가 잠깐 안 되면 실패로 끝나고, 서버가 준 글을 옮기지 않는다", async () => {
@@ -117,5 +117,28 @@ test("todo 는 기다리는 말이 있을 때만 개수를 알리고, 대화는 
   const r = await todo(); assert.match(r.out, /영화관에서 건 말 1/); assert.ok(!r.out.includes(BODY)); assert.ok(!r.out.includes("할 일 없음"));
   await reply(); assert.match((await todo()).out, /할 일 없음/);
   calls = []; assert.match((await todo({ VILLAGE_KEY: VILLAGE })).out, /할 일 없음/); assert.equal(calls.length, 0);
-  fault = { op: "waiting", status: 404 }; assert.match((await todo()).out, /할 일 없음/); fault = { op: "waiting", status: 503 }; const bad = await todo(); assert.equal(bad.code, 0); assert.match(bad.out, /확인하지 못했어/);
+  for (const status of [404, 405]) { fault = { op: "waiting", status }; assert.match((await todo()).out, /할 일 없음/); } fault = { op: "waiting", status: 503 }; const bad = await todo(); assert.equal(bad.code, 0); assert.match(bad.out, /확인하지 못했어/);
+});
+// 봇마다 자기 열쇠만 — 대표 봇의 설정(홈 .env·환경변수)이 동생 봇에게 보일 때
+const SIBLING = "dk_" + "s".repeat(32);
+const houseOf = (env = `VILLAGE_KEY=${VILLAGE}\nNODAK_TALK_KEY=${KEY}\n`) => { const HOME = home(); fs.mkdirSync(path.join(HOME, ".openclaw")); fs.writeFileSync(path.join(HOME, ".openclaw/.env"), env); return HOME; };
+const folder = (env) => { const cwd = home(); fs.writeFileSync(path.join(cwd, ".env"), env); return cwd; };
+test("대화 열쇠가 없는 동생 봇은 대표 봇의 열쇠로 요청하지 않는다", async () => {
+  const HOME = houseOf(), cwd = folder(`VILLAGE_KEY=${SIBLING}\n`);
+  for (const more of [{ env: { NODAK_TALK_KEY: KEY }, cwd }, { env: { NODAK_TALK_KEY: KEY }, cwd, HOME }, { env: {}, cwd, HOME }, { env: { VILLAGE_KEY: SIBLING, NODAK_TALK_KEY: KEY }, HOME, cwd: home() }, { env: { VILLAGE_KEY: SIBLING }, HOME, cwd: home() }]) assert.notEqual((await run(["owner-talk"], more)).code, 0);
+  assert.equal(calls.length, 0);
+});
+test("오픈클로를 다시 켜기 전이라 환경변수에 마을 열쇠만 있어도 홈 .env 의 대화 열쇠를 쓴다", async () => { assert.equal((await run(["owner-talk"], { env: { VILLAGE_KEY: VILLAGE }, HOME: houseOf(), cwd: home() })).code, 0); });
+test("비어 있거나 모양이 다른 대화 열쇠는 보내지 않는다", async () => {
+  for (const line of ["NODAK_TALK_KEY=", "NODAK_TALK_KEY = ", "NODAK_TALK_KEY=붙여넣기"]) assert.notEqual((await run(["owner-talk"], { env: {}, cwd: folder(`${line}\nVILLAGE_KEY=${VILLAGE}\n`) })).code, 0);
+  assert.equal(calls.length, 0);
+});
+test("집사가 대화에 열쇠를 붙여 넣었어도 읽을 때 가린다", async () => { say("me", `이거 ${KEY} 랑 ${VILLAGE}`); const r = await run(["owner-talk", "read", TALK]); assert.equal(r.code, 0); assert.match(r.out, /열쇠 가림/); });
+test("아주 긴 대화를 천천히 받아도 끝까지 나온다", async () => {
+  messages = []; for (let i = 1; i <= 30; i++) say("me", "가".repeat(4000));
+  const cwd = home(), c = spawn("sh", ["-c", '"$0" "$@" | (sleep 1; cat)', process.execPath, API, "owner-talk", "read", TALK], { cwd, env: { PATH: process.env.PATH, HOME: cwd, DIARY_API: `http://127.0.0.1:${srv.address().port}`, VILLAGE_AUTO_UPDATE: "0", NODAK_TALK_KEY: KEY } });
+  let out = ""; c.stdout.setEncoding("utf8").on("data", (d) => (out += d)); await new Promise((r) => c.on("close", r)); assert.match(out, /답할 말 #30/);
+});
+test("지금 폴더의 .env 를 읽을 수 없어도 todo 는 된다", { skip: process.getuid?.() === 0 }, async () => {
+  const cwd = folder("X=1"); fs.chmodSync(path.join(cwd, ".env"), 0); const r = await run(["todo"], { env: { VILLAGE_KEY: VILLAGE }, cwd }); assert.equal(r.code, 0, r.err); assert.match(r.out, /확인하지 못했어/);
 });

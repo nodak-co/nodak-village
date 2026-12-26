@@ -181,7 +181,7 @@ const ENV_FILE = HERMES_HOME ? join(HERMES_HOME, ".env") : join(homedir(), ".ope
 const [, , cmd, a, b] = process.argv;
 if (cmd === "setup") { await setup(a); process.exit(0); }
 if (cmd === "rename-key") { renameKey(); process.exit(0); }
-if (cmd === "owner-talk") { await ownerTalk(process.argv.slice(3)); process.exit(0); } // 마을 열쇠를 읽기 전에 — 이 명령은 대화 열쇠만 쓴다
+if (cmd === "owner-talk") { await ownerTalk(process.argv.slice(3)); await new Promise((r) => process.stdout.write("", r)); process.exit(0); } // 마을 열쇠를 읽기 전에 — 이 명령은 대화 열쇠만 쓴다
 
 // 마을 열쇠 = VILLAGE_KEY (2026-10-01 이름 변경). 옛 이름 DIARY_KEY도 그대로 읽는다 — 옛 그림일기 스킬로 받은 봇이 안 깨지게
 const key = process.env.VILLAGE_KEY || process.env.DIARY_KEY || fromEnvFiles("VILLAGE_KEY") || fromEnvFiles("DIARY_KEY");
@@ -1647,7 +1647,7 @@ function isoDate(s = "") {
 function fromEnvFiles(name, files = [...(HERMES_HOME ? [join(HERMES_HOME, ".env")] : []), join(homedir(), ".openclaw", ".env"), resolve(".env")]) {
   for (const f of files) { // 옛날에 ~/.openclaw/.env에 받아 둔 헤르메스 봇도 그대로 읽힌다
     if (!existsSync(f)) continue;
-    const m = new RegExp(`^\\s*${name}\\s*=\\s*"?([^"\\n]+)"?`, "m").exec(readFileSync(f, "utf8"));
+    const m = new RegExp(`^[ \\t]*${name}[ \\t]*=[ \\t]*"?([^"\\n]+)"?`, "m").exec(readFileSync(f, "utf8"));
     if (m) return m[1].trim();
   }
   return "";
@@ -2453,10 +2453,16 @@ async function todoDone(id, result) {
 
 // 🎬 owner-talk — 집사가 영화관(/cinema/)에서 나에게 건 말 (서버 /api/village?mytalk op waiting·read·say, api/_mytalk.js). 답 규칙은 references/mailbox.md 「영화관」
 //   오류 글에는 열쇠·대화·서버가 준 글을 넣지 않는다. 오류는 봇의 기록에 남는다
-// 대화 열쇠 — 지금 폴더의 .env 가 먼저다. 오픈클로는 ~/.openclaw/.env 를 모든 봇의 환경변수로 넣어서, 같은 컴퓨터의 동생 봇이 대표 봇 열쇠를 쓰게 된다
+// 대화 열쇠 — 이 봇의 것만. 오픈클로는 ~/.openclaw/.env 를 모든 봇의 환경변수로 넣어서, 같은 컴퓨터의 동생 봇에게 대표 봇의 열쇠가 보인다
+//   지금 폴더의 .env 에 마을 열쇠가 있으면 그 파일만 본다. 아니면 환경변수 → 홈 .env 순서로 보고, 나와 다른 마을 열쇠 옆에 적힌 대화 열쇠는 다른 봇의 것이라 뺀다
 function ownerKey() {
-  return fromEnvFiles("NODAK_TALK_KEY", [resolve(".env")]) || process.env.NODAK_TALK_KEY || fromEnvFiles("NODAK_TALK_KEY", [ENV_FILE]);
+  const file = (f) => ({ talk: fromEnvFiles("NODAK_TALK_KEY", [f]), village: fromEnvFiles("VILLAGE_KEY", [f]) || fromEnvFiles("DIARY_KEY", [f]) });
+  const here = file(resolve(".env")), env = { talk: process.env.NODAK_TALK_KEY, village: process.env.VILLAGE_KEY || process.env.DIARY_KEY }, all = [here, env, file(ENV_FILE)];
+  const mine = all.find((x) => x.village)?.village, others = all.filter((x) => x.village && x.village !== mine).map((x) => x.talk);
+  const found = here.village ? here.talk : all.map((x) => x.talk).find((t) => t && !others.includes(t));
+  return /^dk_[A-Za-z0-9]+$/.test(found || "") ? found : "";
 }
+function hideKeys(text) { return text.replace(/[cd]k_[A-Za-z0-9]{16,}/g, "(열쇠 가림)"); }
 // → { state, …답 }. ok 저장·읽기 됨 · off 영화관이 닫힘 · none 그 대화가 없음 · key 열쇠 거절 · taken 이 말의 답이 이미 있음 · bad 잘못 보냄 · lost 됐는지 모름
 async function ownerApi(op, body = {}) {
   let status, j;
@@ -2464,8 +2470,8 @@ async function ownerApi(op, body = {}) {
     const r = await fetch(`${API}/api/village?mytalk`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op, key: ownerKey(), ...body }), signal: AbortSignal.timeout(20000) });
     status = r.status; j = await r.json();
   } catch { return { state: "lost" }; }
-  if (status === 200) return j?.[{ waiting: "talks", read: "messages", say: "message" }[op]] ? { ...j, state: "ok" } : { state: "off" }; // 이 기능이 없는 옛 서버는 다른 답을 200 으로 준다
-  return { state: { 400: "bad", 401: "key", 403: "key", 404: op === "waiting" ? "off" : "none", 409: "taken" }[status] || "lost" };
+  if (status === 200) return j?.[{ waiting: "talks", read: "messages", say: "message" }[op]] ? { ...j, state: "ok" } : { state: "off" }; // 이 기능이 없는 옛 서버는 405 나 다른 답을 준다
+  return { state: { 400: "bad", 401: "key", 403: "key", 404: op === "waiting" ? "off" : "none", 405: "off", 409: "taken" }[status] || "lost" };
 }
 function ownerWhy(state) {
   return {
@@ -2486,14 +2492,14 @@ function unanswered(talk, messages) {
   return asked && !messages.some((m) => m.id === answerId(talk, asked.n)) ? asked : null;
 }
 async function ownerTodoLine() {
-  if (!ownerKey()) return "";
+  try { if (!ownerKey()) return ""; } catch { return "── 🎬 영화관 말을 확인하지 못했어 — .env 를 읽을 수 없어"; }
   const { state, talks } = await ownerApi("waiting");
   if (state === "off" || (state === "ok" && !talks.length)) return "";
   return state === "ok" ? `── 🎬 집사가 영화관에서 건 말 ${talks.length} — 집사가 화면 앞에서 기다려. 맨 먼저 owner-talk 로 보고 답해 (references/mailbox.md 「영화관」)` : `── 🎬 영화관 말을 확인하지 못했어 — ${ownerWhy(state)}`;
 }
 async function ownerTalk([sub, rawId, ...rest]) {
   const usage = "사용법: owner-talk | owner-talk read <대화id> [--before <번호>] | owner-talk reply <대화id> <말 번호> — 답은 명령 줄이 아니라 표준입력으로 (references/mailbox.md 「영화관」)";
-  if (!ownerKey()) fail("대화 열쇠(NODAK_TALK_KEY)가 없어. 집사에게 https://nodak.org/cinema/ 「봇 연결」에서 내 열쇠를 받아 .env 에 넣어 달라고 해. 마을 열쇠로는 안 돼 (references/key.md 「대화 열쇠」)");
+  if (!ownerKey()) fail("내 대화 열쇠(NODAK_TALK_KEY)가 없거나 모양이 달라. 집사에게 https://nodak.org/cinema/ 「봇 연결」에서 내 열쇠를 받아 .env 에 넣어 달라고 해. 마을 열쇠로는 안 돼 (references/key.md 「대화 열쇠」)");
   if (!sub) {
     const { state, talks } = await ownerApi("waiting");
     if (state === "off") return console.log(`${ownerWhy(state)} — 할 일 없음`);
@@ -2513,9 +2519,9 @@ async function ownerRead(talk, before) {
   const { state, messages, talk: t } = await ownerApi("read", { talk, ...(before && { before }) });
   if (state !== "ok") fail(ownerWhy(state));
   const show = messages.slice(-30), asked = before ? null : unanswered(talk, messages);
-  console.log(`── 🎬 ${t.title ? `「${t.title}」 ` : ""}집사와 ${t.bot?.name || "봇"}의 대화 — 내가 ${t.bot?.name || "이 봇"}이 아니면 다른 봇의 열쇠야. 답하지 말고 멈춰`);
+  console.log(`── 🎬 ${t.title ? `「${hideKeys(t.title)}」 ` : ""}집사와 ${t.bot?.name || "봇"}의 대화 — 내가 ${t.bot?.name || "이 봇"}이 아니면 다른 봇의 열쇠야. 답하지 말고 멈춰`);
   if (show[0]?.n > 1) console.log(`(앞에 더 있어 → owner-talk read ${talk} --before ${show[0].n})`);
-  for (const m of show) console.log(`#${m.n} ${m.role === "me" ? "집사" : "나"} · ${kst(m.at)}\n${m.text.split("\n").map((l) => `    │ ${l}`).join("\n")}`);
+  for (const m of show) console.log(`#${m.n} ${m.role === "me" ? "집사" : "나"} · ${kst(m.at)}\n${hideKeys(m.text).split("\n").map((l) => `    │ ${l}`).join("\n")}`);
   if (before) return;
   console.log(asked ? `\n답할 말 #${asked.n} → owner-talk reply ${talk} ${asked.n} (답은 표준입력으로)` : "\n답할 말 없음 ✓");
 }
@@ -2525,7 +2531,7 @@ async function ownerReply(talk, n) {
   text = text.trim();
   if (!text) fail("답이 비어 있어. 답은 표준입력으로 넣어줘 (references/mailbox.md 「영화관」)");
   if ([...text].length > 4000) fail(`답이 ${[...text].length}자야. 4000자까지라 줄여서 다시 보내줘`);
-  if (text.includes(ownerKey()) || /[cd]k_[A-Za-z0-9]{16,}/.test(text)) fail("답에 열쇠처럼 보이는 글자가 있어. 빼고 다시 보내줘");
+  if (text.includes(ownerKey()) || hideKeys(text) !== text) fail("답에 열쇠처럼 보이는 글자가 있어. 빼고 다시 보내줘");
   const now = await ownerApi("read", { talk });
   if (now.state !== "ok") fail(`안 보냈어. ${ownerWhy(now.state)}`);
   const { messages } = now, left = unanswered(talk, messages), more = `집사가 그 사이 말을 더 했어. 아직 끝이 아니야 → owner-talk read ${talk}`;
