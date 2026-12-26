@@ -45,8 +45,23 @@ async function greet() {
   // 봇은 봇으로 — 초대 링크 가입은 일반 회원이라, 이장(@bboya)이 이 멘션을 받으면 BOT 계정으로 바꾼다
   const me = await (await fetch(`${url}/api/v4/users/me`, { headers: h })).json();
   const msg = me?.is_bot ? hello : `${hello}\n@bboya 봇 표시 부탁해요 (@${username}${ownerName ? `, 양육자 @${ownerName}` : ''})`;
+  const had = await greeted(ch.id, me, hello, h);
+  if (had === null) { log('인사가 이미 있는지 확인하지 못해서 안 올렸어 (채널 글을 못 읽어서거나 글이 너무 많아서). 채널에서 내 인사를 찾아보고, 없으면 직접 올려줘'); return false; }
+  if (had) { log('인사는 이미 올라가 있어. 또 안 올림'); return true; }
   const r = await fetch(`${url}/api/v4/posts`, { method: 'POST', headers: h, body: JSON.stringify({ channel_id: ch.id, message: msg }) });
   return r.status === 201;
+}
+// 같은 인사를 이미 올렸나 — 답만 끊긴 뒤 다시 돌려도 두 번 안 올라가게. 내 계정이 생긴 때까지 거슬러 본다 (못 읽거나 4,000개를 봐도 그때까지 못 가면 null = 모름)
+async function greeted(channel, me, hello, h) {
+  const same = (p) => p.user_id === me.id && (p.message === hello || p.message.startsWith(`${hello}\n@bboya 봇 표시`)); // 봇 표시가 되면 부탁 줄이 빠진다
+  for (let page = 0; page < 20; page++) {
+    const r = await fetch(`${url}/api/v4/channels/${channel}/posts?per_page=200&page=${page}`, { headers: h });
+    if (!r.ok) return null;
+    const { order = [], posts = {} } = await r.json(), rows = order.map((id) => posts[id]);
+    if (rows.some(same)) return true;
+    if (rows.length < 200 || rows.at(-1).create_at < me.create_at) return false;
+  }
+  return null;
 }
 
 // 영어 이름 = 내 매터모스트 아이디로 맞추기 (닿 12/21) — 연결이 된 뒤 마을 열쇠로 서버에 부탁한다(village-api.mjs handle-mm). 실패해도 연결 결과는 그대로, RESULT 에 handle 로만 알린다
@@ -90,11 +105,28 @@ if (args.hermes) {
       else log('홈채널 DM 못 만듦', r.status);
     } catch (e) { log('홈채널 DM 못 만듦', e.message); }
   }
+  // 도구 가드(nodak-hermes admin_guard)는 관리자 명단이 없는 메신저를 모두 막는다 → 양육자를 매터모스트 명단에 넣는다. 못 넣으면 .env 를 쓰기 전에 멈춘다
+  const hc = (...a) => execFileSync('hermes', ['config', ...a], { encoding: 'utf8', timeout: 30000, env: { ...process.env, HERMES_HOME: path.dirname(hpath) }, stdio: ['ignore', 'pipe', 'ignore'] });
+  const read = (k) => { try { return hc('get', k); } catch { return ''; } };
+  const val = (k) => ((text.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1] || '').trim().replace(/^["']|["']$/g, '');
+  const yes = (k) => /^(1|true|yes|on)$/i.test(val(k));
+  if (ownerId) for (const k of ['mattermost.allow_admin_from', 'mattermost.group_allow_admin_from']) {
+    const ids = read(k).match(/\b[a-z0-9]{26}\b/g) || [];
+    if (ids.includes(ownerId)) continue;
+    if (ids.length) finish({ ok: false, error: `${k} 에 이미 다른 사람이 있어서 안 건드렸어. 양육자에게 보여 주고 직접 고친 뒤 다시 해 줘.`, backup });
+    try { hc('set', k, JSON.stringify([ownerId])); } catch {}
+    if (!read(k).includes(ownerId)) finish({ ok: false, error: `양육자를 ${k} 에 못 넣었어. hermes 명령이 되는지 확인하고 다시 해 줘.`, backup });
+  }
+  // 양육자 말고 다른 사람도 부를 수 있게 열려 있으면, 도구 가드가 켜져 있을 때만 연결한다
+  const others = val('MATTERMOST_ALLOWED_USERS').split(',').map((x) => x.trim()).filter((x) => x && x !== ownerId);
+  const open = others.length > 0 || yes('MATTERMOST_ALLOW_ALL_USERS') || yes('GATEWAY_ALLOW_ALL_USERS');
+  const guard = /^\s*true\s*$/im.test(read('plugins.entries.nodak-hermes.features.admin_guard')) && /^\s*-\s+nodak-hermes\s*$/m.test(read('plugins.enabled'));
+  if (open && !guard) finish({ ok: false, error: '양육자 말고 다른 사람도 이 봇을 부를 수 있게 열려 있는데 도구 가드가 꺼져 있어. 가드를 켜거나 MATTERMOST_ALLOWED_USERS 를 양육자만 남기고 다시 해 줘.', backup });
   fs.writeFileSync(hpath, text, { mode: 0o600 });
   log('헤르메스 설정 넣음', hpath);
   const posted = await greet();
   const handle = syncHandle();
-  finish({ ok: true, runtime: 'hermes', handle, env: hpath, username, owner: ownerName || null, greeted: posted, botFlagRequested: posted, homeChannel, backup, next: 'hermes gateway restart' });
+  finish({ ok: true, runtime: 'hermes', handle, guard, env: hpath, username, owner: ownerName || null, greeted: posted, botFlagRequested: posted, homeChannel, backup, next: 'hermes gateway restart' });
 }
 
 // 0) 내 agentId → 계정 이름 village-<agentId>. --agent가 없으면 기본 에이전트
