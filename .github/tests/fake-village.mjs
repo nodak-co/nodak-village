@@ -29,7 +29,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
     [NEIGHBOR]: { id: NEIGHBOR, username: 'neighbor' },
     [BOT]: { id: BOT, username: 'otherbot', is_bot: true },
   };
-  const posts = [];
+  const posts = [], writes = [];
   for (let i = 1; i <= 4; i++) users[`human-${i}`] = { id: `human-${i}`, username: `human${i}` };
   const lookup = { fail: null, count: 0 };
   let clock = 1000, sock;
@@ -40,6 +40,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
     q.on('data', (d) => { raw += d; }).on('end', () => {
       const send = (o, code = 200) => { r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
       const [p] = q.url.replace('/api/v4', '').split('?');
+      if (q.method !== 'GET') writes.push(`${q.method} ${p}`);
       let m;
       if (p === '/users/me') return send(users[ME]);
       if ((m = p.match(/^\/users\/([^/]+)$/))) {
@@ -91,7 +92,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
   const answers = () => posts.filter((p) => p.user_id === ME);
 
   return {
-    send, answers,
+    send, answers, log: () => log, writes: () => writes,
     /** 시계를 앞당긴다 */
     skip: (ms) => fs.writeFileSync(path.join(lab, 'clock'), String(ms)),
     /** 보낸 글을 모두 살펴보고 답이 더 늘지 않을 때까지 기다린 뒤 답 개수 */
