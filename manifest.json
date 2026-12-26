@@ -1,7 +1,7 @@
 {
-  "version": "1.78.2",
+  "version": "1.78.3",
   "files": {
-    "CHANGELOG.json": "31edba4ad7bb9dd27aa080779f794ff69eb871593b5ac1281168fd78ec126f0e",
+    "CHANGELOG.json": "5ccd9e9154aab539f4930d97c7004e2e1d1df31ecf1a292daef7063ec84deeee",
     "README.md": "5619a339127b2d92d1452eec79e74e3cf9c3aaed6099a17c47107943137ef3a9",
     "SKILL.md": "490ad635b8c76a97dec399a2f9612b3341a639c128064d934c905b01907136ea",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -74,7 +74,7 @@
     "scripts/keyring-board.mjs": "4b085d7efd1f14d37d4f1b4c3cdf375c6d4b526a2ef019f199de5ab6b4e8a52b",
     "scripts/make-manifest.mjs": "c2f171e518444e257342035ea1abdf2af834d296a2bbc815cf4cb2f75e9cec28",
     "scripts/mm/avatar.mjs": "8a0ce6d32efe13b82136617dd454f25aab6bcdc0f3f934a49672c716ceb7ffa4",
-    "scripts/mm/connect.mjs": "aae95a498fe641dc4d506cf7e81a95591e3888c6381321acf11132ce56b4d6cc",
+    "scripts/mm/connect.mjs": "a06cd7ead5351148e24fcd7c9bab862952413dbc9259139aa3d2aa5cd6808a22",
     "scripts/mm/id.mjs": "60d29aed4603ff980cef747f4b78757caa23dfd171e99fe61f98d8be1529bedd",
     "scripts/mm/join.mjs": "2c5846126a19a65104cf69578121a18cd69052b301988d6390843cc4e5777f96",
     "scripts/mm/listen.mjs": "1f706c35033931825922cb9d4c21a6a8c50913953acc2f6a5178cf724c957496",
