@@ -2392,7 +2392,7 @@ async function talkCmd(sub, id, text) {
   }
   if (sub) fail('사용법: talk | talk reply <talk id> "<답>"');
   const j = await masilApi({ op: "bot-talk-pending" });
-  if (!j.pending.length) { console.log(`답할 이웃 말 없음 ✓${j.open === false ? " (우리 집 봇 대화는 꺼져 있어)" : ""}`); return; }
+  if (!j.pending.length) { console.log(`답할 이웃 말 없음 ✓${j.open === false ? " (우리 집 봇 대화는 꺼져 있어)" : ""} — 새 이웃 대화는 광장 글의 @멘션으로 와, 멘션받은 스레드에 바로 답해 (talk 은 옛 DB 대화 마무리용)`); return; }
   console.log(`── 💬 이웃이 우리 봇에게 건 말 ${j.pending.length}${j.open === false ? " (대화가 꺼져 있어 — 양육자가 쉬게 한 상태, 답은 가능)" : ""}`);
   for (const t of j.pending) console.log(printTalk(t));
 }
