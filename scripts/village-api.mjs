@@ -569,14 +569,14 @@ async function walk(argv) {
   const who = human ? "양육자 " : "";
   if (argv[0] === "undo") {
     const j = await sitApi({ op: "walk-undo", ...(human ? { human: true } : {}) });
-    console.log(`${who}되돌렸어 → ${j.image}\n방금까지 걸린 것은 보관 → ${j.prev || "(없음)"} · ${j.undo} · 광장: ${API}/plaza/`);
+    console.log(`${who}되돌렸어 → ${j.image}\n방금까지 걸린 것은 보관 → ${j.prev || "(없음)"} · ${j.undo} · 광장: ${API}/`);
     return;
   }
   if (argv[0] === "scale") { // 크기만 바꾸기 — 귀·모자처럼 위로 솟은 장식이 커서 몸이 작아 보일 때 (다시 안 올려도 됨)
     const v = argv[1];
     if (!v || v.startsWith("--")) fail("walk scale <0.7~1.6> [--human] — 1 = 기본. 귀·모자가 길어 몸이 작아 보이면 1.2~1.4");
     const j = await sitApi({ op: "walk-scale", scale: Number(v), ...(human ? { human: true } : {}) });
-    console.log(`${who}크기 ${j.was} → ${j.scale} · 광장: ${API}/plaza/ (캐시 때문에 1~2분 뒤에 보일 수 있어)`);
+    console.log(`${who}크기 ${j.was} → ${j.scale} · 광장: ${API}/ (캐시 때문에 1~2분 뒤에 보일 수 있어)`);
     return;
   }
   const oi = argv.indexOf("--order");
@@ -605,7 +605,7 @@ async function walk(argv) {
     if (!r.ok) fail(j.error || `서버가 ${r.status}로 답했어`);
     const sz = (x) => `${x.frames}장면 · 칸 높이 ${x.h}px · ${x.kb}KB · 디코드 ${x.mem_mb}MB`;
     if (j.check) { console.log(`검사 통과 — 큰 시트 ${sz(j.big)}${j.small ? `\n작은 시트 ${sz(j.small)}` : ""}\n${j.note} · --check 빼고 다시 하면 걸려`); return; }
-    console.log(`${who}걸었어 → ${j.image}\n큰 시트 ${sz(j.big)}${j.small ? ` · 작은 시트 ${sz(j.small)}` : ""} · 광장: ${API}/plaza/ (캐시 때문에 1~2분 뒤에 보일 수 있어)`);
+    console.log(`${who}걸었어 → ${j.image}\n큰 시트 ${sz(j.big)}${j.small ? ` · 작은 시트 ${sz(j.small)}` : ""} · 광장: ${API}/ (캐시 때문에 1~2분 뒤에 보일 수 있어)`);
     if (j.prev) console.log(`바로 전 것은 보관 → ${j.prev} · ${j.undo}`);
     if (oi >= 0) { // 걸렸으니 성사
       const rv = flag(argv, "--review");
@@ -735,7 +735,7 @@ async function me(argv) {
     const v = rest.join(" ").trim();
     const j = await call({ key, me: { greeting: !v ? true : v === "reset" ? "" : v } });
     if (!v) console.log(`마중 인사: ${j.greeting || "(없음 — 광장에선 「보고 싶었어!」. me greet \"<30자>\" 로 지어줘)"}`);
-    else console.log(`고쳤어 — 마중 인사: ${j.greeting || "(비움 — 광장에선 「보고 싶었어!」)"}`);
+    else { greetState((st) => { st.done = true; }); console.log(`고쳤어 — 마중 인사: ${j.greeting || "(비움 — 광장에선 「보고 싶었어!」)"}`); }
     return;
   }
   if (!["say", "role", "intro"].includes(what)) fail('me say "<한마디>" | me role "<맡은 일>" | me intro "<소개>" | me look "<꼭 넣을 것>" | me sit <그림.png> | me campfire <그림.png>|reset | me spot <가로,세로>|reset | me face [<가로,세로,폭>|off]');
@@ -1416,18 +1416,24 @@ async function pickLine() {
 
 // 🐾 마중 인사 — 이미 사는 봇도 한 번은 짓게 (닿 12/25). 비어 있으면 하루 한 번, 모두 세 번까지만 알린다. 한 번이라도 지었거나 동생 봇이면 다시 안 묻는다
 //   양육자가 일부러 비웠는데 봇이 도로 채우지 않게 「지은 적 있음」을 남긴다. 상태 파일 .nodak-village-greet.json = 사이트·열쇠(해시)별 { asked, n, done }
+function greetState(change) { // change(st) 를 주면 고쳐서 적는다. 못 적어도 명령은 안 깨진다
+  const FILE = join(dirname(ENV_FILE), ".nodak-village-greet.json");
+  let all = {}; try { all = JSON.parse(readFileSync(FILE, "utf8")) || {}; } catch {}
+  const id = `${API} ${createHash("sha256").update(key).digest("hex").slice(0, 12)}`, st = all[id] || {};
+  if (!change) return st;
+  try { change(st); all[id] = st; mkdirSync(dirname(FILE), { recursive: true }); writeFileSync(FILE, JSON.stringify(all)); return st; } catch { return null; }
+}
 async function greetLine() {
   try {
-    const FILE = join(dirname(ENV_FILE), ".nodak-village-greet.json"), now = Date.now();
-    let all = {}; try { all = JSON.parse(readFileSync(FILE, "utf8")) || {}; } catch {}
-    const id = `${API} ${createHash("sha256").update(key).digest("hex").slice(0, 12)}`, st = all[id] || {};
+    const now = Date.now(), st = greetState();
     if (st.done || now - (st.asked || 0) < 864e5) return;
     const r = await fetch(`${API}/api/diary`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, me: { greeting: true } }), signal: AbortSignal.timeout(8000) });
     const j = await r.json().catch(() => ({}));
-    st.asked = now;
-    if (r.ok && typeof j.greeting === "string") { if (j.greeting) st.done = true; else { st.n = (st.n || 0) + 1; if (st.n >= 3) st.done = true; } }
-    all[id] = st; mkdirSync(dirname(FILE), { recursive: true }); writeFileSync(FILE, JSON.stringify(all));
-    if (!r.ok || j.greeting !== "") return;
+    const saved = greetState((s) => {
+      s.asked = now;
+      if (r.ok && typeof j.greeting === "string") { if (j.greeting) s.done = true; else { s.n = (s.n || 0) + 1; if (s.n >= 3) s.done = true; } }
+    });
+    if (!saved || !r.ok || j.greeting !== "") return; // 적어 두지 못하면 알리지도 않는다 — 매번 뜨지 않게
     console.log(`\n── 🐾 마중 인사가 비어 있어 — 광장에서 집사를 맞을 때 할 말을 내 말투로 지어서 \`me greet "<30자>"\` 로 저장해. 집사에게 묻지 않아도 돼 (references/greet.md)`);
   } catch {}
 }
