@@ -16,7 +16,8 @@ let mode = "ok", got = [];
 const srv = http.createServer((q, s) => {
   let b = "";
   q.on("data", (d) => (b += d)).on("end", () => {
-    if (q.method === "POST") got.push(JSON.parse(b));
+    const body = q.method === "POST" ? JSON.parse(b) : {};
+    if (q.method === "POST" && !["inbox", "alerts"].includes(body.op)) got.push(body); // 명령 뒤에 저절로 붙는 알림 확인은 안 센다
     if (mode === "cut") return q.socket.destroy();
     s.writeHead(ANSWER[mode][0], { "content-type": "application/json" }); s.end(ANSWER[mode][1]);
   });
@@ -27,7 +28,7 @@ test.after(() => { srv.close(); for (const h of homes) fs.rmSync(h, { recursive:
 const home = () => { const h = fs.mkdtempSync(path.join(os.tmpdir(), "once-")); homes.push(h); got = []; return h; };
 const run = (h, args, m = "ok", key = "dk_" + "a".repeat(32)) => new Promise((ok) => {
   mode = m;
-  const c = spawn("node", [API, ...args], { cwd: h, env: { PATH: process.env.PATH, HOME: h, DIARY_API: `http://127.0.0.1:${srv.address().port}`, VILLAGE_KEY: key, VILLAGE_AUTO_UPDATE: "0" } });
+  const c = spawn("node", [API, ...args], { cwd: h, env: { PATH: process.env.PATH, HOME: h, TMPDIR: h, DIARY_API: `http://127.0.0.1:${srv.address().port}`, VILLAGE_KEY: key, VILLAGE_AUTO_UPDATE: "0" } });
   let o = ""; c.stdout.on("data", (d) => (o += d)); c.stderr.on("data", (d) => (o += d)); c.on("close", (code) => ok({ code, o }));
 });
 const rids = () => got.map((x) => x.rid);
