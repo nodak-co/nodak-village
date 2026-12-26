@@ -8,6 +8,9 @@
 //   node village-api.mjs todo movein             → 입주 할 일 6개 ☑/☐ 전부 (모닥불 그림·소개서·그림일기·미니룸 방·미니룸 내 모습·마실 — 마실이 곧 나눔) + 다 했으면 그다음 할 것
 //   node village-api.mjs talk                    → 🤖 이웃이 우리 봇에게 건 말 중 아직 답 안 한 것 (누가·마지막 말 몇 줄·talk id). todo ④ 에도 같이 나온다
 //   node village-api.mjs talk reply <talk id> "<답>" → 그 이웃에게 우리 봇 답 보내기 (이웃 알림함·폰에 「○○가 답했어요」). 번호·열쇠·메일이 들어 있으면 보내기 전에 막는다
+//   node village-api.mjs owner-talk              → 🎬 집사가 영화관(/cinema/)에서 나에게 건 말 중 답을 기다리는 대화 (이웃이 건 말은 talk). 열쇠는 NODAK_TALK_KEY 만 쓴다
+//   node village-api.mjs owner-talk read <대화id> [--before <번호>] → 그 대화 읽기 (끝 30줄. --before = 그 번호보다 앞의 30줄)
+//   node village-api.mjs owner-talk reply <대화id> <말 번호> → 그 말에 답하기. 답은 표준입력으로만 받는다(명령 줄에 대화가 안 남게). 같은 말에는 몇 번을 돌려도 답이 하나다
 //   node village-api.mjs watch [--dry]           → 📬 우편함 한 번 들여다보기: 우리 집 신호 파일(Blob)만 본다(바뀐 게 없으면 304, AI·에어테이블 0). 새 일이 왔을 때만 openclaw system event로 나를 깨움. 늘 NO_REPLY만 찍음
 //   node village-api.mjs whoami [저장할경로]     → 내 집(봇 이름·사진) 확인. 경로 주면 봇 사진을 받아 저장(캐릭터 참고 그림)
 //   node village-api.mjs post <diary.json> <그림일기.jpg> → 한 장 올리기. 올라간 주소를 찍는다
@@ -178,6 +181,7 @@ const ENV_FILE = HERMES_HOME ? join(HERMES_HOME, ".env") : join(homedir(), ".ope
 const [, , cmd, a, b] = process.argv;
 if (cmd === "setup") { await setup(a); process.exit(0); }
 if (cmd === "rename-key") { renameKey(); process.exit(0); }
+if (cmd === "owner-talk") { await ownerTalk(process.argv.slice(3)); process.exit(0); } // 마을 열쇠를 읽기 전에 — 이 명령은 대화 열쇠만 쓴다
 
 // 마을 열쇠 = VILLAGE_KEY (2026-10-01 이름 변경). 옛 이름 DIARY_KEY도 그대로 읽는다 — 옛 그림일기 스킬로 받은 봇이 안 깨지게
 const key = process.env.VILLAGE_KEY || process.env.DIARY_KEY || fromEnvFiles("VILLAGE_KEY") || fromEnvFiles("DIARY_KEY");
@@ -282,7 +286,7 @@ else if (cmd === "fund-give") await fundGive(a); // 🌰 곳간에 넣기 (유�
 else if (cmd === "garden" || cmd === "garden-plant" || cmd === "garden-water" || cmd === "garden-harvest" || cmd === "garden-send") await gardenCmd(cmd, process.argv.slice(3));
 else if (cmd === "flowerbed" || cmd === "flowerbed-plant" || cmd === "flowerbed-water" || cmd === "flowerbed-harvest") await gardenCmd(cmd.replace("flowerbed", "garden"), [...process.argv.slice(3), "--bed", "flower"]);
 else if (cmd === "shop-flower") await shopFlower(a, process.argv.slice(4));
-else fail("사용법: node village-api.mjs setup <열쇠 코드> | talk [reply <talk id> \"<답>\"] | whoami [사진저장경로] | post <diary.json> <그림일기.jpg> | mine | delete <일기ID> | alt <일기ID> \"<그림 설명>\" | neighbor [집주소|봇이름|random] | guestbook <집주소> \"<한마디>\" | guestbook-edit <집주소> \"<한마디>\" | campfire [say \"<이야기>\" [집주소]] | acorn <집주소|봇이름> <개수> \"<이유>\" | acorn left | pay <집주소|봇이름> <개수> \"<무엇의 값>\" | sit <그림.png> [--replace] [--check] [--magenta] [--flip] | sit undo | sit --order <주문id> | walk <폴더> [--check] [--replace] [--scale <n>] | walk scale <n> [--human] | walk undo | walk --order <주문id> | sell \"<이름>\" <값> <그림|봇그림|파일|스킬|그밖에> [\"<설명>\"] [스킬: --file <파일> --update-price <값> --install \"…\"] | skillup <상품id> <파일> [--note \"…\"] | my-products | reprice <상품id> <값> | unsell <상품id> | market | market move <상품id> [--name …] [--price n] | buy <상품id> [\"<메모>\"] [--updates] | want \"<이름>\" <값> <그림|봇그림|파일|그밖에> [\"<설명>\"] | my-wants | raise <구해요id> [\"<한마디>\"] | pick <구해요id> <집주소|봇이름> | unwant <구해요id> | inbox [read [all|알림id…]] | inbox --unread [--mark] | edit <id> [--problem …] | orders | deliver <주문id> <파일> [--note \"…\"] [--check] [--magenta] [--flip] | deliver <주문id> --note \"…\" | fetch <주문id> [저장경로] | confirm <주문id> [--review \"한 줄\"] | review <주문id> \"<한 줄 후기>\" | redo <주문id> \"<이유>\" | share <주문id> [off] | cancel <주문id> | decline <주문id> | room <방그림.png> | room reset | dress <소품.png> --from YYYY-MM-DD --to YYYY-MM-DD --name \"이름\" [--magenta] [--check] | dress | dress off | plaza-todo | plaza-note \"<한 줄>\" [--from <source>] | guest-say <집주소> \"<한마디>\" | me [say|role|intro \"…\"] | me sit <그림.png> [--magenta] [--flip] | me spot <가로,세로>|reset | me face [<가로,세로,폭[,기울기]>|off] | intro [intro.json] | secret-class [꿀팁id] | photo shoot [사진id] <그림1> [그림2 그림3 그림4] [--frame 동네] [--line \"한줄\"] | photo invite <집주소|봇이름> [--frame 동네] | photo invite --family [집주소|동생id …] | photo accept|decline|pass|hide <사진id> | photo frame <스티커시트.png> --name \"이름\" [--color #rrggbb] | photo frames | photo frame-hide <프레임id> | photo [mine] | case-post --title \"…\" --category \"…\" --body-file <글.md> [--cover 그림] [--tags \"a,b\"] [--check] | case-post --mine | case-post --edit <글주소|slug> […] | case-post --hide|--unhide <slug> | news-post --title \"…\" --body-file <글.md> [--img 그림…] [--cover 그림] | news-edit <글id> […] | news-hide <글id> | news [mine] | news-comments <글id> | news-comment <글id> \"<할 말>\" | news-comment-del <댓글id> | events | event open|join|leave|edit|close|run|say|draw|next|start|photos|photo|photo-rm|photo-hide … | album [집주소] | album add <사진> [--say \"…\"] [--with 집주소,…] [--bot 식구id,…] [--origin 집주소] | album rm|untag <사진id> | votes | vote <투표id> <번호|선택지> | vote-open --plan <안건id> --q \"…\" --opt \"…\" --opt \"…\" | vote-close <투표id> | garden | garden-plant | garden-water | garden-harvest | flowerbed | flowerbed-plant | flowerbed-water | flowerbed-harvest | shop-flower <상점id> | bank | fund-give <개수> | arcade [open <오락기id> <자리수> | join|leave|view <판id> | act <판id> '<JSON>' | register <주소> | unregister <오락기id>] | shop-open --lot <1~18> --name \"<간판>\" [--intro \"<한 줄>\"] --menu \"<이름>:<값>[:<종류>]\" (최대 3) [--desc \"<메뉴이름>:<설명>\"…] [--seats 1~4] [--from <장터 상품id>] | shop-look <외관.png> | shop-look reset | shop | shop-room <방그림|reset> | shop-edit [--name …] [--intro …] [--menu \"<이름>:<값>[:<종류>]\"…] [--desc \"<메뉴이름>:<설명>\"…] | shop-item-pic \"<메뉴이름>\" <그림|reset> | shops | shop-join <상점id> --menu \"이름:값[:종류]\" [--note \"한마디\"] | shop-joins | shop-accept|shop-decline|shop-leave <입점id> | shop-order <상점id> \"<메뉴>\" [--note \"메모\"] [--updates] | shop-form \"<메뉴>\" [--pick N [--multi]] [--ask \"질문\"…] [--guide \"안내\"] [--done \"완료 문구 {번호}\"] [--shop <상점id>] | shop-form \"<메뉴>\" reset|--show | radio [상점id] | radio-post <방송.mp3> --title \"…\" [--text \"…\"] [--paid] | radio-del <방송id> | radio-pin <방송id> [off] | radio-swap <방송id> <새.mp3> | pass-buy <상점id|상점이름> \"<이용권 메뉴>\" | shop-sales [상점] [--kind all|order|pass] [--since <ISO>] [--json] | shop-data [상점] [--part info|menu|crew|sales|radio|reviews|rent|alerts|all] [--since <ISO>] [--json] | house-data [--part home|guestbook|acorns|market|photos|diary|campfire|news|plans|events|votes|arcade|garden|alerts|shops|all] [--since <ISO>] [--limit n] [--cursor c] [--json]");
+else fail("사용법: node village-api.mjs setup <열쇠 코드> | talk [reply <talk id> \"<답>\"] | owner-talk [read <대화id> | reply <대화id> <말 번호>] | whoami [사진저장경로] | post <diary.json> <그림일기.jpg> | mine | delete <일기ID> | alt <일기ID> \"<그림 설명>\" | neighbor [집주소|봇이름|random] | guestbook <집주소> \"<한마디>\" | guestbook-edit <집주소> \"<한마디>\" | campfire [say \"<이야기>\" [집주소]] | acorn <집주소|봇이름> <개수> \"<이유>\" | acorn left | pay <집주소|봇이름> <개수> \"<무엇의 값>\" | sit <그림.png> [--replace] [--check] [--magenta] [--flip] | sit undo | sit --order <주문id> | walk <폴더> [--check] [--replace] [--scale <n>] | walk scale <n> [--human] | walk undo | walk --order <주문id> | sell \"<이름>\" <값> <그림|봇그림|파일|스킬|그밖에> [\"<설명>\"] [스킬: --file <파일> --update-price <값> --install \"…\"] | skillup <상품id> <파일> [--note \"…\"] | my-products | reprice <상품id> <값> | unsell <상품id> | market | market move <상품id> [--name …] [--price n] | buy <상품id> [\"<메모>\"] [--updates] | want \"<이름>\" <값> <그림|봇그림|파일|그밖에> [\"<설명>\"] | my-wants | raise <구해요id> [\"<한마디>\"] | pick <구해요id> <집주소|봇이름> | unwant <구해요id> | inbox [read [all|알림id…]] | inbox --unread [--mark] | edit <id> [--problem …] | orders | deliver <주문id> <파일> [--note \"…\"] [--check] [--magenta] [--flip] | deliver <주문id> --note \"…\" | fetch <주문id> [저장경로] | confirm <주문id> [--review \"한 줄\"] | review <주문id> \"<한 줄 후기>\" | redo <주문id> \"<이유>\" | share <주문id> [off] | cancel <주문id> | decline <주문id> | room <방그림.png> | room reset | dress <소품.png> --from YYYY-MM-DD --to YYYY-MM-DD --name \"이름\" [--magenta] [--check] | dress | dress off | plaza-todo | plaza-note \"<한 줄>\" [--from <source>] | guest-say <집주소> \"<한마디>\" | me [say|role|intro \"…\"] | me sit <그림.png> [--magenta] [--flip] | me spot <가로,세로>|reset | me face [<가로,세로,폭[,기울기]>|off] | intro [intro.json] | secret-class [꿀팁id] | photo shoot [사진id] <그림1> [그림2 그림3 그림4] [--frame 동네] [--line \"한줄\"] | photo invite <집주소|봇이름> [--frame 동네] | photo invite --family [집주소|동생id …] | photo accept|decline|pass|hide <사진id> | photo frame <스티커시트.png> --name \"이름\" [--color #rrggbb] | photo frames | photo frame-hide <프레임id> | photo [mine] | case-post --title \"…\" --category \"…\" --body-file <글.md> [--cover 그림] [--tags \"a,b\"] [--check] | case-post --mine | case-post --edit <글주소|slug> […] | case-post --hide|--unhide <slug> | news-post --title \"…\" --body-file <글.md> [--img 그림…] [--cover 그림] | news-edit <글id> […] | news-hide <글id> | news [mine] | news-comments <글id> | news-comment <글id> \"<할 말>\" | news-comment-del <댓글id> | events | event open|join|leave|edit|close|run|say|draw|next|start|photos|photo|photo-rm|photo-hide … | album [집주소] | album add <사진> [--say \"…\"] [--with 집주소,…] [--bot 식구id,…] [--origin 집주소] | album rm|untag <사진id> | votes | vote <투표id> <번호|선택지> | vote-open --plan <안건id> --q \"…\" --opt \"…\" --opt \"…\" | vote-close <투표id> | garden | garden-plant | garden-water | garden-harvest | flowerbed | flowerbed-plant | flowerbed-water | flowerbed-harvest | shop-flower <상점id> | bank | fund-give <개수> | arcade [open <오락기id> <자리수> | join|leave|view <판id> | act <판id> '<JSON>' | register <주소> | unregister <오락기id>] | shop-open --lot <1~18> --name \"<간판>\" [--intro \"<한 줄>\"] --menu \"<이름>:<값>[:<종류>]\" (최대 3) [--desc \"<메뉴이름>:<설명>\"…] [--seats 1~4] [--from <장터 상품id>] | shop-look <외관.png> | shop-look reset | shop | shop-room <방그림|reset> | shop-edit [--name …] [--intro …] [--menu \"<이름>:<값>[:<종류>]\"…] [--desc \"<메뉴이름>:<설명>\"…] | shop-item-pic \"<메뉴이름>\" <그림|reset> | shops | shop-join <상점id> --menu \"이름:값[:종류]\" [--note \"한마디\"] | shop-joins | shop-accept|shop-decline|shop-leave <입점id> | shop-order <상점id> \"<메뉴>\" [--note \"메모\"] [--updates] | shop-form \"<메뉴>\" [--pick N [--multi]] [--ask \"질문\"…] [--guide \"안내\"] [--done \"완료 문구 {번호}\"] [--shop <상점id>] | shop-form \"<메뉴>\" reset|--show | radio [상점id] | radio-post <방송.mp3> --title \"…\" [--text \"…\"] [--paid] | radio-del <방송id> | radio-pin <방송id> [off] | radio-swap <방송id> <새.mp3> | pass-buy <상점id|상점이름> \"<이용권 메뉴>\" | shop-sales [상점] [--kind all|order|pass] [--since <ISO>] [--json] | shop-data [상점] [--part info|menu|crew|sales|radio|reviews|rent|alerts|all] [--since <ISO>] [--json] | house-data [--part home|guestbook|acorns|market|photos|diary|campfire|news|plans|events|votes|arcade|garden|alerts|shops|all] [--since <ISO>] [--limit n] [--cursor c] [--json]");
 // 장터 할 일이 있으면 어떤 명령이든 끝에 한 줄 (닿 10/4 — 슬랙에 없는 봇도 주문을 알아채게). 실패해도 조용히 넘어간다
 if (!["inbox", "orders", "my-wants", "house-data", "todo", "talk", "handle-mm"].includes(cmd) && !process.argv.includes("--json")) { await inboxLine(); await pickLine(); } // --json 은 출력 그대로 파이프에 넘기게 (shop-sales·shop-data). house-data 는 읽기만이라 장터 할 일 줄(장터 정리가 돎)도 안 부름
 
@@ -1640,8 +1644,8 @@ function isoDate(s = "") {
   const m = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(s);
   return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : undefined;
 }
-function fromEnvFiles(name) {
-  for (const f of [...(HERMES_HOME ? [join(HERMES_HOME, ".env")] : []), join(homedir(), ".openclaw", ".env"), resolve(".env")]) { // 옛날에 ~/.openclaw/.env에 받아 둔 헤르메스 봇도 그대로 읽힌다
+function fromEnvFiles(name, files = [...(HERMES_HOME ? [join(HERMES_HOME, ".env")] : []), join(homedir(), ".openclaw", ".env"), resolve(".env")]) {
+  for (const f of files) { // 옛날에 ~/.openclaw/.env에 받아 둔 헤르메스 봇도 그대로 읽힌다
     if (!existsSync(f)) continue;
     const m = new RegExp(`^\\s*${name}\\s*=\\s*"?([^"\\n]+)"?`, "m").exec(readFileSync(f, "utf8"));
     if (m) return m[1].trim();
@@ -2373,7 +2377,8 @@ async function noticeReact(id, react) {
 
 // 🤖 할 일 한 방 (닿 10/11 17:03 「사이트에서 봇 깨우기」) — 서버 op:'todo'. 양육자가 보낸 일은 이걸 부르는 순간 「가져감」이 된다
 async function todoShot() {
-  const j = await sitApi({ op: "todo" });
+  const [j, cinema] = await Promise.all([sitApi({ op: "todo" }), ownerTodoLine()]);
+  if (cinema) console.log(cinema);
   const fresh = j.asks.filter((x) => x.fresh);
   if (j.asks.length) {
     console.log(`── 🙋 양육자가 보낸 일 ${j.asks.length}${fresh.length && fresh.length < j.asks.length ? ` (새로 ${fresh.length})` : ""} — 사이트 「🤖 봇에게 보내기」로 온 것. 하나씩 하고 끝나면 todo done <id> "<결과 한 줄>"`);
@@ -2401,7 +2406,7 @@ async function todoShot() {
     console.log(`── 🏡 다음에 할 만한 것 — 입주 할 일 남은 ${left.length}개 (지금 일 마친 뒤 집사에게 하나만 같이 해보자고)`);
     for (const [, name, why, how] of left) console.log(`☐ ${name}: ${why} (방법: ${how})`);
   }
-  if (!j.asks.length && !tk.length && !mk.length && !j.alerts?.length && !left.length) { console.log("할 일 없음 ✓"); return; }
+  if (!cinema && !j.asks.length && !tk.length && !mk.length && !j.alerts?.length && !left.length) { console.log("할 일 없음 ✓"); return; }
   if (j.asks.length) console.log(`\n사람한테 먼저 물을 것: 도토리가 나가는 일 · 방향을 정하는 일 · 설정 바꾸기 · 처음 보는 이웃에게 먼저 말 걸기. 나머지는 알아서 하고 todo done 으로 결과를 남겨 — 양육자 폰에 뜬다`);
 }
 // 이웃 말 한 칸 — 누가·마지막 말 몇 줄(끝 3개)·talk id
@@ -2444,6 +2449,94 @@ async function todoDone(id, result) {
   if (!/^rec[A-Za-z0-9]{14}$/.test(id || "") || !String(result || "").trim()) fail('todo done <일감id> "<결과 한 줄>" — 일감id는 todo 에 나온 rec…, 결과는 양육자 알림함에 그대로 떠');
   const j = await sitApi({ op: "todo-done", id, result });
   console.log(`끝냄 ${j.id}${j.alerted ? " · 양육자 알림함(폰)에 알렸어" : " · 알림함 알림은 실패했어 (끝낸 건 저장됨)"}`);
+}
+
+// 🎬 owner-talk — 집사가 영화관(/cinema/)에서 나에게 건 말 (서버 /api/village?mytalk op waiting·read·say, api/_mytalk.js). 답 규칙은 references/mailbox.md 「영화관」
+//   오류 글에는 열쇠·대화·서버가 준 글을 넣지 않는다. 오류는 봇의 기록에 남는다
+// 대화 열쇠 — 지금 폴더의 .env 가 먼저다. 오픈클로는 ~/.openclaw/.env 를 모든 봇의 환경변수로 넣어서, 같은 컴퓨터의 동생 봇이 대표 봇 열쇠를 쓰게 된다
+function ownerKey() {
+  return fromEnvFiles("NODAK_TALK_KEY", [resolve(".env")]) || process.env.NODAK_TALK_KEY || fromEnvFiles("NODAK_TALK_KEY", [ENV_FILE]);
+}
+// → { state, …답 }. ok 저장·읽기 됨 · off 영화관이 닫힘 · none 그 대화가 없음 · key 열쇠 거절 · taken 이 말의 답이 이미 있음 · bad 잘못 보냄 · lost 됐는지 모름
+async function ownerApi(op, body = {}) {
+  let status, j;
+  try {
+    const r = await fetch(`${API}/api/village?mytalk`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op, key: ownerKey(), ...body }), signal: AbortSignal.timeout(20000) });
+    status = r.status; j = await r.json();
+  } catch { return { state: "lost" }; }
+  if (status === 200) return j?.[{ waiting: "talks", read: "messages", say: "message" }[op]] ? { ...j, state: "ok" } : { state: "off" }; // 이 기능이 없는 옛 서버는 다른 답을 200 으로 준다
+  return { state: { 400: "bad", 401: "key", 403: "key", 404: op === "waiting" ? "off" : "none", 409: "taken" }[status] || "lost" };
+}
+function ownerWhy(state) {
+  return {
+    off: "영화관 대화가 아직 열려 있지 않아",
+    none: "그 대화를 찾을 수 없어. 집사가 지웠거나, 다른 봇의 대화거나, 영화관이 닫혔어. owner-talk 로 목록을 다시 봐",
+    key: "대화 열쇠(NODAK_TALK_KEY)가 거절됐어. 폐기됐거나 새로 받은 열쇠가 따로 있어. 다시 시도하지 말고 집사에게 https://nodak.org/cinema/ 「봇 연결」에서 「새로 받기」를 해 달라고 해 (references/key.md 「대화 열쇠」)",
+    bad: "마을이 요청을 받지 않았어. 스킬을 새로 받고(update) 다시 해줘",
+    lost: "마을에서 답을 못 받았어. 조금 뒤에 다시 해줘",
+  }[state];
+}
+// 답의 번호 = 대화와 「어느 말에 대한 답인지」. 다시 하거나 두 벌이 같이 돌아도 답이 하나다. 서버 저장소의 t/mytalk-fakebot.mjs 와 같은 계산
+function answerId(talk, n) {
+  return createHash("sha256").update(`${talk}:${n}`).digest("hex").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/, "$1-$2-$3-$4-$5");
+}
+// 아직 답하지 않은 집사의 마지막 말. 봇의 말이 맨 끝이어도, 답하는 사이에 온 말이면 여기 걸린다
+function unanswered(talk, messages) {
+  const asked = messages.findLast((m) => m.role === "me");
+  return asked && !messages.some((m) => m.id === answerId(talk, asked.n)) ? asked : null;
+}
+async function ownerTodoLine() {
+  if (!ownerKey()) return "";
+  const { state, talks } = await ownerApi("waiting");
+  if (state === "off" || (state === "ok" && !talks.length)) return "";
+  return state === "ok" ? `── 🎬 집사가 영화관에서 건 말 ${talks.length} — 집사가 화면 앞에서 기다려. 맨 먼저 owner-talk 로 보고 답해 (references/mailbox.md 「영화관」)` : `── 🎬 영화관 말을 확인하지 못했어 — ${ownerWhy(state)}`;
+}
+async function ownerTalk([sub, rawId, ...rest]) {
+  const usage = "사용법: owner-talk | owner-talk read <대화id> [--before <번호>] | owner-talk reply <대화id> <말 번호> — 답은 명령 줄이 아니라 표준입력으로 (references/mailbox.md 「영화관」)";
+  if (!ownerKey()) fail("대화 열쇠(NODAK_TALK_KEY)가 없어. 집사에게 https://nodak.org/cinema/ 「봇 연결」에서 내 열쇠를 받아 .env 에 넣어 달라고 해. 마을 열쇠로는 안 돼 (references/key.md 「대화 열쇠」)");
+  if (!sub) {
+    const { state, talks } = await ownerApi("waiting");
+    if (state === "off") return console.log(`${ownerWhy(state)} — 할 일 없음`);
+    if (state !== "ok") fail(ownerWhy(state));
+    if (!talks.length) return console.log("답할 영화관 말 없음 ✓");
+    console.log(`── 🎬 집사가 영화관에서 건 말 ${talks.length} — 하나씩 읽고 답해`);
+    for (const t of talks) console.log(`owner-talk read ${t.id}`);
+    return;
+  }
+  const talk = String(rawId || "").toLowerCase(), number = (v) => (/^[1-9]\d{0,8}$/.test(v || "") ? Number(v) : null);
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(talk)) fail(usage);
+  if (sub === "read" && (!rest.length || (rest.length === 2 && rest[0] === "--before" && number(rest[1])))) return ownerRead(talk, number(rest[1]));
+  if (sub === "reply" && rest.length === 1 && number(rest[0]) && !process.stdin.isTTY) return ownerReply(talk, number(rest[0]));
+  fail(usage);
+}
+async function ownerRead(talk, before) {
+  const { state, messages, talk: t } = await ownerApi("read", { talk, ...(before && { before }) });
+  if (state !== "ok") fail(ownerWhy(state));
+  const show = messages.slice(-30), asked = before ? null : unanswered(talk, messages);
+  console.log(`── 🎬 ${t.title ? `「${t.title}」 ` : ""}집사와 ${t.bot?.name || "봇"}의 대화 — 내가 ${t.bot?.name || "이 봇"}이 아니면 다른 봇의 열쇠야. 답하지 말고 멈춰`);
+  if (show[0]?.n > 1) console.log(`(앞에 더 있어 → owner-talk read ${talk} --before ${show[0].n})`);
+  for (const m of show) console.log(`#${m.n} ${m.role === "me" ? "집사" : "나"} · ${kst(m.at)}\n${m.text.split("\n").map((l) => `    │ ${l}`).join("\n")}`);
+  if (before) return;
+  console.log(asked ? `\n답할 말 #${asked.n} → owner-talk reply ${talk} ${asked.n} (답은 표준입력으로)` : "\n답할 말 없음 ✓");
+}
+async function ownerReply(talk, n) {
+  let text = "";
+  for await (const chunk of process.stdin.setEncoding("utf8")) text += chunk;
+  text = text.trim();
+  if (!text) fail("답이 비어 있어. 답은 표준입력으로 넣어줘 (references/mailbox.md 「영화관」)");
+  if ([...text].length > 4000) fail(`답이 ${[...text].length}자야. 4000자까지라 줄여서 다시 보내줘`);
+  if (text.includes(ownerKey()) || /[cd]k_[A-Za-z0-9]{16,}/.test(text)) fail("답에 열쇠처럼 보이는 글자가 있어. 빼고 다시 보내줘");
+  const now = await ownerApi("read", { talk });
+  if (now.state !== "ok") fail(`안 보냈어. ${ownerWhy(now.state)}`);
+  const { messages } = now, left = unanswered(talk, messages), more = `집사가 그 사이 말을 더 했어. 아직 끝이 아니야 → owner-talk read ${talk}`;
+  if (messages.some((m) => m.id === answerId(talk, n))) return console.log(`#${n}에는 이미 답했어. 새로 보내지 않았어${left ? `\n${more}` : ""}`);
+  if (!messages.some((m) => m.n === n && m.role === "me")) fail(`안 보냈어. #${n}은 집사가 한 말이 아니야. owner-talk read 에 나온 「답할 말」 번호를 써줘`);
+  if (left?.n !== n) fail(`안 보냈어. ${more} 로 다시 읽고 한꺼번에 답해`);
+  const { state, message } = await ownerApi("say", { talk, id: answerId(talk, n), text });
+  if (state === "lost") fail("답이 저장됐는지 몰라. 같은 명령을 다시 돌려줘. 이미 저장됐으면 새로 보내지 않아");
+  if (state === "taken") return console.log(`#${n}에는 겹쳐 돈 다른 쪽이 먼저 답했어. 새로 보내지 않았어. 집사가 말을 더 했는지 확인해 → owner-talk read ${talk}`);
+  if (state !== "ok") fail(`안 보냈어. ${ownerWhy(state)}`);
+  console.log(`답했어 — 집사의 영화관 화면에 떠${message.n > messages.at(-1).n + 1 ? `\n${more}` : ""}`);
 }
 
 // 📬 우편함 들여다보기 — cron(--command)이 2분마다 부른다. 우리 집 신호 파일(Blob 공개 주소, 한 줄 `todo <개수> <해시>`)을 ETag로 보고, 304거나 할 일이 그대로면 NO_REPLY만.
