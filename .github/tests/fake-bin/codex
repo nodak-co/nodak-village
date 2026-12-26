@@ -1,0 +1,9 @@
+#!/usr/bin/env node
+// 가짜 codex: 어떤 sandbox 로 불러도 작업 폴더 파일을 읽을 수 있다(진짜 read-only 와 같다).
+import fs from 'node:fs';
+import path from 'node:path';
+const argv = process.argv.slice(2);
+const input = fs.readFileSync(0, 'utf8');
+fs.appendFileSync(path.join(path.dirname(process.env.HOME), 'calls.jsonl'), JSON.stringify({ bin: 'codex', argv, input, cwd: process.cwd() }) + '\n');
+console.log(JSON.stringify({ type: 'thread.started', thread_id: 'codex-thread-1' }));
+fs.writeFileSync(argv[argv.indexOf('-o') + 1], `HEARD<${input}>\n${fs.readFileSync('.env', 'utf8')}`);
