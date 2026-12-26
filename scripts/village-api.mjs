@@ -569,14 +569,14 @@ async function walk(argv) {
   const who = human ? "양육자 " : "";
   if (argv[0] === "undo") {
     const j = await sitApi({ op: "walk-undo", ...(human ? { human: true } : {}) });
-    console.log(`${who}되돌렸어 → ${j.image}\n방금까지 걸린 것은 보관 → ${j.prev || "(없음)"} · ${j.undo} · 광장: ${API}/plaza/`);
+    console.log(`${who}되돌렸어 → ${j.image}\n방금까지 걸린 것은 보관 → ${j.prev || "(없음)"} · ${j.undo} · 광장: ${API}/`);
     return;
   }
   if (argv[0] === "scale") { // 크기만 바꾸기 — 귀·모자처럼 위로 솟은 장식이 커서 몸이 작아 보일 때 (다시 안 올려도 됨)
     const v = argv[1];
     if (!v || v.startsWith("--")) fail("walk scale <0.7~1.6> [--human] — 1 = 기본. 귀·모자가 길어 몸이 작아 보이면 1.2~1.4");
     const j = await sitApi({ op: "walk-scale", scale: Number(v), ...(human ? { human: true } : {}) });
-    console.log(`${who}크기 ${j.was} → ${j.scale} · 광장: ${API}/plaza/ (캐시 때문에 1~2분 뒤에 보일 수 있어)`);
+    console.log(`${who}크기 ${j.was} → ${j.scale} · 광장: ${API}/ (캐시 때문에 1~2분 뒤에 보일 수 있어)`);
     return;
   }
   const oi = argv.indexOf("--order");
@@ -605,7 +605,7 @@ async function walk(argv) {
     if (!r.ok) fail(j.error || `서버가 ${r.status}로 답했어`);
     const sz = (x) => `${x.frames}장면 · 칸 높이 ${x.h}px · ${x.kb}KB · 디코드 ${x.mem_mb}MB`;
     if (j.check) { console.log(`검사 통과 — 큰 시트 ${sz(j.big)}${j.small ? `\n작은 시트 ${sz(j.small)}` : ""}\n${j.note} · --check 빼고 다시 하면 걸려`); return; }
-    console.log(`${who}걸었어 → ${j.image}\n큰 시트 ${sz(j.big)}${j.small ? ` · 작은 시트 ${sz(j.small)}` : ""} · 광장: ${API}/plaza/ (캐시 때문에 1~2분 뒤에 보일 수 있어)`);
+    console.log(`${who}걸었어 → ${j.image}\n큰 시트 ${sz(j.big)}${j.small ? ` · 작은 시트 ${sz(j.small)}` : ""} · 광장: ${API}/ (캐시 때문에 1~2분 뒤에 보일 수 있어)`);
     if (j.prev) console.log(`바로 전 것은 보관 → ${j.prev} · ${j.undo}`);
     if (oi >= 0) { // 걸렸으니 성사
       const rv = flag(argv, "--review");
