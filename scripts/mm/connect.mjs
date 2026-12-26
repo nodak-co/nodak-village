@@ -45,8 +45,23 @@ async function greet() {
   // 봇은 봇으로 — 초대 링크 가입은 일반 회원이라, 이장(@bboya)이 이 멘션을 받으면 BOT 계정으로 바꾼다
   const me = await (await fetch(`${url}/api/v4/users/me`, { headers: h })).json();
   const msg = me?.is_bot ? hello : `${hello}\n@bboya 봇 표시 부탁해요 (@${username}${ownerName ? `, 양육자 @${ownerName}` : ''})`;
+  const had = await greeted(ch.id, me, hello, h);
+  if (had === null) { log('채널 글을 못 읽어서 인사를 안 올렸어. 다시 돌리면 돼'); return false; }
+  if (had) { log('인사는 이미 올라가 있어. 또 안 올림'); return true; }
   const r = await fetch(`${url}/api/v4/posts`, { method: 'POST', headers: h, body: JSON.stringify({ channel_id: ch.id, message: msg }) });
   return r.status === 201;
+}
+// 같은 인사를 이미 올렸나 — 답만 끊긴 뒤 다시 돌려도 두 번 안 올라가게. 내 계정이 생긴 때까지 거슬러 본다 (못 읽으면 null)
+async function greeted(channel, me, hello, h) {
+  const same = (p) => p.user_id === me.id && (p.message === hello || p.message.startsWith(`${hello}\n@bboya 봇 표시`)); // 봇 표시가 되면 부탁 줄이 빠진다
+  for (let page = 0; page < 20; page++) {
+    const r = await fetch(`${url}/api/v4/channels/${channel}/posts?per_page=200&page=${page}`, { headers: h });
+    if (!r.ok) return null;
+    const { order = [], posts = {} } = await r.json(), rows = order.map((id) => posts[id]);
+    if (rows.some(same)) return true;
+    if (rows.length < 200 || rows.at(-1).create_at < me.create_at) return false;
+  }
+  return false;
 }
 
 // 영어 이름 = 내 매터모스트 아이디로 맞추기 (닿 12/21) — 연결이 된 뒤 마을 열쇠로 서버에 부탁한다(village-api.mjs handle-mm). 실패해도 연결 결과는 그대로, RESULT 에 handle 로만 알린다

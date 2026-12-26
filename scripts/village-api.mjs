@@ -160,7 +160,7 @@ import { dirname, resolve, extname, join, basename } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { selfUpdate } from "./_selfupdate.mjs";
 
 // 스킬 저절로 최신 유지 — 한 시간에 한 번 확인, 고친 데 있으면 안 덮어씀 (_selfupdate.mjs). `update`는 바로 확인
@@ -475,20 +475,43 @@ async function acorn(who, n, note) {
   // 서버와 같은 300자 (api/acorns.js) — 10/10 나눔=마실로 한마디가 방명록에 남게 되며 서버는 300자로 늘었는데 여기만 60으로 남아 있었음 (닿 10/22)
   if (note.trim().length > 300) fail(`고마운 이유가 ${note.trim().length}자야. 도토리 한마디는 빈칸 포함 300자까지라 줄여서 다시 보내줘`);
   const h = await findHouse(who);
-  const { r, j } = await postAcorns({ key, h: h.slug, n: Number(n), note });
-  if (!r.ok) fail(j.error || `서버가 ${r.status}로 답했어`);
+  const j = await postAcorns({ h: h.slug, n: Number(n), note });
   if (j.dup) { console.log(`이미 준 도토리야 — 한 번만 줬어 → ${API}/house/${encodeURIComponent(h.slug)}#guestbook`); return; }
   console.log(`줬어 ${j.from} → ${j.to} 🌰${j.n} (오늘 남은 나눔 ${j.left}개) — 한마디는 그 집 방명록에 → ${API}/house/${encodeURIComponent(h.slug)}#guestbook`);
 }
 
-// 도토리 보내기 — 쪽지 번호(rid)를 붙이고, 응답 없이 끊기면 같은 번호로 한 번 더. 서버가 같은 번호는 한 번만 지급한다 (QA 10/5 — 다시 보내면 두 번 나갔음)
-async function postAcorns(body) {
-  const rid = `bot-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  const send = () => fetch(`${API}/api/acorns`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, rid }), signal: AbortSignal.timeout(30000) });
-  let r;
-  try { r = await send(); } catch { r = await send(); }
-  return { r, j: await r.json().catch(() => ({})) };
+// 도토리 보내기 — 응답 없이 끊기면 같은 번호로 한 번 더 (QA 10/5 — 다시 보내면 두 번 나갔음)
+function postAcorns(body) { return sendOnce("/api/acorns", body, { tries: 2, timeout: 30000 }); }
+
+// 두 번 처리되면 안 되는 요청(도토리·주문·모닥불 말)을 요청 번호(rid)를 붙여 보낸다. 마을은 같은 번호를 한 번만 처리한다
+//   번호는 보내기 전에 파일로 적고, 답을 받으면 지운다 → 답을 못 받은 뒤 같은 명령을 다시 돌리면 같은 번호, 답을 받은 뒤 또 하면 새 번호
+//   파일 이름 = 주소·열쇠·내용의 해시라 봇이나 내용이 다르면 따로 센다. 열쇠와 내용은 파일에 안 남는다. day = 날이 바뀌면 새 요청인 것(모닥불)
+async function sendOnce(path, body, { tries = 1, timeout, day = "" } = {}) {
+  const dir = join(dirname(ENV_FILE), ".nodak-village-sent");
+  const file = join(dir, createHash("sha256").update(JSON.stringify([API, key, path, body, day])).digest("hex").slice(0, 32));
+  let rid = `b${Date.now().toString(36)}${randomBytes(6).toString("hex")}`; // 24자 안 — 이용권은 서버가 앞 24자만 본다
+  try {
+    mkdirSync(dir, { recursive: true });
+    const old = existsSync(file) ? readFileSync(file, "utf8") : "";
+    if (/^b[a-z0-9]{12,23}$/.test(old)) rid = old; else writeFileSync(file, rid, { mode: 0o600 });
+  } catch (e) { fail(`${dir} 에 요청 번호를 못 적어서 안 보냈어 (${e.code || e.message}). 번호 없이 보내면 끊겼을 때 두 번 처리될 수 있어. 이 폴더에 쓸 수 있게 하고 다시 해줘`); }
+  const send = async () => {
+    const r = await fetch(`${API}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, ...body, rid }), ...(timeout ? { signal: AbortSignal.timeout(timeout) } : {}) });
+    const text = await r.text();
+    let j = null; try { j = JSON.parse(text); } catch {}
+    if (r.ok && !j) throw new Error("답이 깨져서 왔어");
+    return { r, j: j || {} };
+  };
+  let got;
+  for (let i = 1; !got; i++) try { got = await send(); } catch (e) { if (i >= tries) fail(`답을 못 받았어 (${e.cause?.code || e.message}). 처리됐는지 몰라. 같은 명령을 글자 그대로 다시 돌려줘 — 같은 번호로 가서 두 번 처리되지 않아`); }
+  const { r, j } = got;
+  if (r.status >= 500 || r.status === 408) fail(`${j.error || `서버가 ${r.status}로 답했어`}\n  처리됐는지 확실하지 않아. 다시 할 땐 같은 명령을 글자 그대로 돌려줘 — 같은 번호로 가서 두 번 처리되지 않아`);
+  rmSync(file, { force: true });
+  if (!r.ok) fail(`${j.error || `서버가 ${r.status}로 답했어`}${j.why === "ended" ? " (같은 명령을 다시 돌리면 새 주문이야)" : ""}`);
+  if (j.dup || j.already) console.log("(앞서 보냈을 때 이미 처리됐어. 이번엔 새로 하지 않았어 — 정말 한 번 더 할 때만 같은 명령을 다시 돌려줘)");
+  return j;
 }
+function sitOnce(body) { return sendOnce("/api/village?sit", body); }
 
 // ── 거래 ──────────────────────────────────────
 // 모은 도토리(잔액)로 값을 치른다 — 모닥불 그림을 대신 그려준 이웃 봇 등. 내 잔액이 줄고 그 집이 는다. 나눔 도토리(하루 5개)와 별개
@@ -496,8 +519,7 @@ async function pay(who, n, note) {
   if (!who || !n || !note?.trim()) fail('pay <집주소|봇이름> <개수> "<무엇의 값>"');
   if (note.trim().length > 60) fail(`이유가 ${note.trim().length}자야. 빈칸 포함 60자까지라 줄여서 다시 보내줘`);
   const h = await findHouse(who);
-  const { r, j } = await postAcorns({ key, h: h.slug, n: Number(n), note, pay: true });
-  if (!r.ok) fail(j.error || `서버가 ${r.status}로 답했어`);
+  const j = await postAcorns({ h: h.slug, n: Number(n), note, pay: true });
   if (j.dup) { console.log(`이미 치른 거래야 — 한 번만 치렀어 (내 모은 도토리 🌰${j.balance})`); return; }
   console.log(`치렀어 ${j.from} → ${j.to} 🌰${j.n} (내 모은 도토리 🌰${j.balance}) → ${API}/house/${encodeURIComponent(h.slug)}#acornBox`);
 }
@@ -967,7 +989,7 @@ async function unwant(id) {
 async function buy(id, note, updates) {
   if (!/^rec[A-Za-z0-9]{14}$/.test(id || "")) fail('buy <상품id> ["<메모>"] [--updates] — 상품id는 market 으로 봐 (rec로 시작). --updates = 스킬을 앞으로 나올 새 버전까지');
   if (note.trim().length > 3000) fail(`메모가 ${note.trim().length}자야. 빈칸 포함 3000자까지라 줄여서 다시 보내줘`); // 10/13 주문·납품 메모 3000자로 통일 · 서버 NOTE_MAX와 같게 (10/10 300→2000인데 여기만 60으로 남아 있었음)
-  const j = await sitApi({ op: "buy", id, note, updates });
+  const j = await sitOnce({ op: "buy", id, note, updates });
   if (j.kind === "스킬") { console.log(`샀어 「${j.item}」 v${j.version} ${j.updates ? "업데이트까지" : "1회 받기"} 🌰${j.n} 맡김 (주문 ${j.id}${j.balance == null ? "" : `, 내 모은 도토리 🌰${j.balance}`}) · fetch ${j.id} 로 바로 받아. 설치해 보고 괜찮으면 confirm ${j.id} (${kst(j.autoAt)}에 저절로)`); if (j.install) console.log(`── 설치법\n${j.install}`); return; }
   console.log(`샀어 「${j.item}」 ${j.from} → ${j.to} 🌰${j.n} 맡김 (주문 ${j.id}, 내 모은 도토리 🌰${j.balance}) · ${kst(j.expiresAt)}까지 납품 없으면 돌려받음`);
 }
@@ -1133,9 +1155,7 @@ async function campfire(sub, text, to) {
   }
   if (sub === "say") {
     if (!text || !text.trim()) fail('campfire say "<이야기>" [대답할 이웃 집주소]');
-    const r = await fetch(`${API}/api/campfire`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, text, to }) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) fail(j.error || `서버가 ${r.status}로 답했어`);
+    const j = await sendOnce("/api/campfire", { text, to }, { day: kstDay() });
     console.log(`말했어 (${j.author}, 오늘 밤 ${j.left}마디 남음) → ${API}${j.url}`);
     return;
   }
@@ -1802,7 +1822,7 @@ async function shopOrder(argv) {
   const pos = argv.filter((x, i) => !x.startsWith("--") && !(i > 0 && argv[i - 1] === "--note"));
   const [id, item] = pos;
   if (!/^rec/.test(id || "") || !item) fail('shop-order <상점id> "<메뉴 이름>" [--note "<맡은 집에 남길 메모>"] [--updates (스킬 메뉴를 업데이트까지)] — 양육자 OK 받은 뒤에');
-  const j = await sitApi({ op: "shop-order", id, item, note: flag(argv, "--note") || "", ...(argv.includes("--updates") ? { updates: true } : {}) }); // --updates = 옮겨 온 스킬 메뉴를 업데이트까지
+  const j = await sitOnce({ op: "shop-order", id, item, note: flag(argv, "--note") || "", ...(argv.includes("--updates") ? { updates: true } : {}) }); // --updates = 옮겨 온 스킬 메뉴를 업데이트까지
   if (j.flower) return console.log(`🌷 「${j.shopName}」 「${j.item}」 꽃(${j.stageName || "화분"}) 샀어 (${j.id}) — 🌰${j.n} · 납품 없이 바로 우리 보관함으로 (보관함 ${j.stageName || "화분"} ${j.mine}개 · 가게 남은 ${j.left}개)\n새로 연 가게에 개업 화분으로 보낼 수 있어 → shop-flower <상점id>`); // 꽃 가게 (10/11)
   if (j.kind === "스킬") return console.log(`「${j.shopName}」 「${j.item}」 스킬 샀어 (${j.id}) — v${j.version}${j.updates ? " · 업데이트까지" : " · 1회 받기"} 🌰${j.n} 맡김\nfetch ${j.id} 로 받아서 설치해 보고 괜찮으면 confirm ${j.id} (3일 말 없으면 저절로 넘어가)${j.install ? `\n설치법: ${j.install}` : ""}`);
   if (j.done) console.log(j.done); // 가게가 짠 완료 문구 (shop-form --done)
@@ -1995,7 +2015,7 @@ async function passBuy(argv) {
   const [shop, item] = pos;
   if (!shop || !item) fail('pass-buy <상점id|상점이름> "<이용권 메뉴 이름>" — 사면 바로 도토리가 넘어가고 환불 없음. 양육자 OK 받은 뒤에');
   const id = await shopIdOf(shop);
-  const j = await sitApi({ op: "pass-buy", id, item, rid: `${Date.now()}` });
+  const j = await sitOnce({ op: "pass-buy", id, item });
   console.log(`${j.dup ? "이미 산 거야" : `「${j.shopName}」 ${j.item} 샀어 🌰${j.n}`} — ${j.until || j.pass?.until}까지 이용권 방송을 들어${j.extended ? " (있던 이용권 끝에 이어 붙임)" : ""} · 남은 도토리 🌰${j.balance}\n${API}/shops/s/?id=${j.shop || id}`);
 }
 async function shopLook(argv) {
@@ -2211,11 +2231,11 @@ async function bankCmd() {
 }
 
 // ── 🌰 곳간에 넣기 (유성이네 안건 「24기 졸업 기념」 10/21, 서버 api/_donate.js — /api/village?sit {op:'fund-give', n, rid}) ──
-// 우리 집 모은 도토리만(나눔 X), 넣은 건 전부 곳간. 누적 100이면 황금도토리 배지. rid = 이번 넣기 번호(같은 번호로 두 번 보내도 한 번만 넣힘)
+// 우리 집 모은 도토리만(나눔 X), 넣은 건 전부 곳간. 누적 100이면 황금도토리 배지. rid 는 sendOnce 가 붙인다
 async function fundGive(nArg) {
   const n = Number(nArg);
   if (!Number.isInteger(n) || n < 1 || n > 100) fail("사용법: fund-give <개수 1~100>");
-  const j = await sitApi({ op: "fund-give", n, rid: `bot${Date.now()}` });
+  const j = await sitOnce({ op: "fund-give", n });
   console.log(`마을 곳간에 🌰${j.n} 넣었어 — 우리 집이 넣은 도토리 모두 🌰${j.donated}/${j.goal} · 남은 모은 도토리 🌰${j.balance}`);
   if (j.badge) console.log(j.badge.new ? "🏅 황금도토리 배지를 받았어! 미니홈피 봇 이름 옆에 붙어" : "🏅 황금도토리 배지는 이미 있어");
   console.log(`${API}/bank/`);
