@@ -47,3 +47,9 @@ test("인사 뒤로 다른 글이 300개 쌓여도 찾아낸다", async () => {
 });
 test("남이 쓴 같은 글은 내 인사로 세지 않는다", async () => { start(); await run(); posts[0].user_id = "other"; await run(); assert.equal(mine(), 1); });
 test("채널을 못 읽으면 올리지 않고 알린다", async () => { start(); unreadable = true; const r = await run(); assert.equal(mine(), 0); assert.match(r.o, /못 읽어서/); });
+test("4,000개까지 봐도 내 인사도 계정이 생긴 때도 안 나오면, 모르는 것이니 올리지 않고 알린다", async () => {
+  start(); posts = Array.from({ length: 4100 }, (_, i) => ({ id: `x${i}`, user_id: "other", message: "안녕", create_at: 3000 })); const r = await run(); assert.equal(mine(), 0); assert.match(r.o, /확인하지 못해서/);
+});
+test("계정이 생긴 때까지 봐서 내 인사가 없으면 글이 많아도 올린다", async () => {
+  start(); posts = Array.from({ length: 4100 }, (_, i) => ({ id: `x${i}`, user_id: "other", message: "안녕", create_at: i < 900 ? 3000 : 500 })); await run(); assert.equal(mine(), 1);
+});
