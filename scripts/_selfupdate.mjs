@@ -67,6 +67,6 @@ export async function selfUpdate({ force = false } = {}) {
     return "failed";
   }
   console.error(`✅ v${now} 받았어. 새 버전으로 이어서 할게`);
-  const again = spawnSync(process.execPath, process.argv.slice(1), { stdio: "inherit", env: { ...process.env, VILLAGE_UPDATED: "1" } });
+  const again = spawnSync(process.execPath, process.argv.slice(1), { stdio: "inherit", env: { ...process.env, VILLAGE_UPDATED: "1", VILLAGE_STARTED_AT: String(Date.now() - process.uptime() * 1000) } });
   process.exit(again.status ?? 1);
 }
