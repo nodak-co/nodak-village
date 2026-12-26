@@ -2518,7 +2518,8 @@ async function ownerTalk([sub, rawId, ...rest]) {
 async function ownerRead(talk, before) {
   const { state, messages, talk: t } = await ownerApi("read", { talk, ...(before && { before }) });
   if (state !== "ok") fail(ownerWhy(state));
-  const show = messages.slice(-30), asked = before ? null : unanswered(talk, messages);
+  // 끝 30줄. 답하지 않은 말이 그보다 많으면 내 마지막 답 뒤의 말을 모두
+  const show = messages.slice(before ? -30 : Math.min(-30, messages.findLastIndex((m) => m.role === "bot") + 1 - messages.length)), asked = before ? null : unanswered(talk, messages);
   console.log(`── 🎬 ${t.title ? `「${hideKeys(t.title)}」 ` : ""}집사와 ${t.bot?.name || "봇"}의 대화 — 내가 ${t.bot?.name || "이 봇"}이 아니면 다른 봇의 열쇠야. 답하지 말고 멈춰`);
   if (show[0]?.n > 1) console.log(`(앞에 더 있어 → owner-talk read ${talk} --before ${show[0].n})`);
   for (const m of show) console.log(`#${m.n} ${m.role === "me" ? "집사" : "나"} · ${kst(m.at)}\n${hideKeys(m.text).split("\n").map((l) => `    │ ${l}`).join("\n")}`);

@@ -19,7 +19,7 @@ const frame = (s) => {
   return Buffer.concat([head, b]);
 };
 
-export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, claudeMode, sessions, env = {}, wait = 60e3 } = {}) {
+export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, claudeMode, sessions, env = {}, envName = '.env', envLines = [], wait = 60e3 } = {}) {
   const lab = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nodak-listen-test-')));
   const work = path.join(lab, 'work'), home = path.join(lab, 'home');
   fs.mkdirSync(work); fs.mkdirSync(home);
@@ -59,13 +59,13 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
   const wsReady = new Promise((ok) => server.on('upgrade', (q, s) => {
     const key = createHash('sha1').update(q.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
     s.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${key}\r\n\r\n`);
-    s.on('data', () => ok()); s.on('error', () => {});
+    let hello = true; s.on('data', () => { if (hello) s.write(frame('{"status":"OK","seq_reply":1}')); hello = false; ok(); }); s.on('error', () => {});
     sock = s;
   }));
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-  const envFile = path.join(work, '.env');
+  const envFile = path.join(work, envName);
   fs.writeFileSync(envFile, [`NODAK_MM_URL=http://127.0.0.1:${server.address().port}`, `NODAK_MM_TOKEN=${SECRETS.token}`, `NODAK_MM_PASSWORD=${SECRETS.pass}`,
-    `VILLAGE_KEY=${SECRETS.env}`, 'NODAK_MM_OWNER=keeper', ...(ownerId ? [`NODAK_MM_OWNER_ID=${ownerId}`] : [])].join('\n'));
+    `VILLAGE_KEY=${SECRETS.env}`, 'NODAK_MM_OWNER=keeper', ...(ownerId ? [`NODAK_MM_OWNER_ID=${ownerId}`] : []), ...envLines].join('\n'));
   fs.writeFileSync(path.join(work, 'CLAUDE.md'), SECRETS.claudeMd);
   fs.writeFileSync(path.join(home, 'memory.md'), SECRETS.memory);
   if (claudeMode) fs.writeFileSync(path.join(lab, 'claude-mode'), claudeMode);
@@ -92,7 +92,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
   const answers = () => posts.filter((p) => p.user_id === ME);
 
   return {
-    send, answers, log: () => log, writes: () => writes,
+    alive: () => child.exitCode === null, send, answers, drop: () => sock.destroy(), log: () => log, writes: () => writes,
     /** 시계를 앞당긴다 */
     skip: (ms) => fs.writeFileSync(path.join(lab, 'clock'), String(ms)),
     /** 보낸 글을 모두 살펴보고 답이 더 늘지 않을 때까지 기다린 뒤 답 개수 */
