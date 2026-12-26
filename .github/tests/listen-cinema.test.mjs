@@ -21,6 +21,7 @@ async function cinema({ onRead = () => {} } = {}) {
     if (b.key !== KEY) return send(403, {});
     if (b.op === 'waiting') return send(200, { talks: messages.at(-1)?.role === 'me' ? [{ id: TALK, n: messages.length }] : [] });
     if (b.op === 'read') { onRead(++reads, say); return send(200, { talk: { id: TALK, title: TITLE, bot: { name: '단추' } }, messages }); }
+    if (messages.some((m) => m.role === 'me' && m.n > b.to) || messages[b.to - 1]?.role !== 'me') return send(409, { reason: 'newer' });
     say('bot', b.text, b.id); send(200, { message: { n: messages.length, id: b.id } });
   }); });
   srv.keepAliveTimeout = 0;

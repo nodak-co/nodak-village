@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const API = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../scripts/village-api.mjs");
 const TALK = "11111111-2222-4333-8444-55555555abcd", KEY = "dk_" + "t".repeat(32), VILLAGE = "dk_" + "v".repeat(32), BODY = "아무에게도말안한이야기", ANSWER = "나도그장면이좋았어";
 
-// 가짜 마을: 서버(api/_mytalk.js)처럼 같은 번호·같은 글은 한 번만 저장하고, 같은 번호·다른 글은 409
+// 가짜 마을: 서버(api/_mytalk.js)처럼 같은 번호·같은 글은 한 번만 저장하고, 같은 번호·다른 글은 409 changed, 더 새로운 집사의 말이 있으면 409 newer
 let messages, calls, fault, onRead;
 const srv = http.createServer((q, s) => {
   let raw = "";
@@ -32,7 +32,9 @@ const srv = http.createServer((q, s) => {
       send(200, { ok: true, talk: { id: TALK, title: "라라랜드", place: "영화관", bot: { name: "단추" } }, messages: all }); return onRead?.();
     }
     const had = messages.find((m) => m.id === b.id);
-    if (had && had.text !== b.text) return send(409, { error: "바뀜" });
+    if (messages[b.to - 1]?.role !== "me") return send(400, { error: "to" });
+    if (!had && messages.some((m) => m.role === "me" && m.n > b.to)) return send(409, { error: "새 말", reason: "newer" });
+    if (had && had.text !== b.text) return send(409, { error: "바뀜", reason: "changed" });
     const m = had || say("bot", b.text, b.id);
     if (f?.cut) { fault = null; return q.socket.destroy(); }
     send(200, { ok: true, message: { n: m.n, id: m.id } });
@@ -73,10 +75,10 @@ test("저장된 뒤 답만 끊기면 다시 돌리라고 하고, 다시 돌려�
 test("집사가 말을 더 했으면 보내지 않고, 다시 읽어 마지막 말에 답하게 한다", async () => {
   say("me", "하나 더"); const r = await reply(1); assert.notEqual(r.code, 0); assert.match(r.err, /말을 더 했어/); assert.equal(bots().length, 0); assert.equal((await reply(2)).code, 0); assert.equal(bots().length, 1);
 });
-test("보내는 순간에 온 말은 봇의 말이 맨 끝이어도 답할 말로 남는다", async () => {
+test("보내는 순간에 새 말이 오면 저장하지 않고, 다시 읽어 새 번호로 답하게 한다", async () => {
   onRead = () => { onRead = null; say("me", "하나 더"); };
-  const r = await reply(1); assert.equal(r.code, 0); assert.match(r.out, /아직 끝이 아니야/);
-  assert.match((await run(["owner-talk", "read", TALK])).out, /답할 말 #2/); assert.match((await reply(1)).out, /아직 끝이 아니야/); assert.equal((await reply(2)).code, 0); assert.equal(bots().length, 2);
+  const r = await reply(1); assert.notEqual(r.code, 0); assert.match(r.err, /안 보냈어.*말을 더 했어.*owner-talk read/); assert.equal(bots().length, 0); assert.deepEqual(calls.filter((c) => c.op === "say").map((c) => c.to), [1]);
+  assert.match((await run(["owner-talk"])).out, new RegExp(TALK)); assert.match((await run(["owner-talk", "read", TALK])).out, /답할 말 #2/); assert.equal((await reply(2)).code, 0); assert.equal(bots().length, 1);
 });
 test("집사가 하지 않은 말의 번호에는 답하지 않는다", async () => { await reply(); for (const n of [2, 9]) assert.notEqual((await reply(n)).code, 0); assert.equal(bots().length, 1); });
 test("열쇠가 거절되면 새로 받으라고 하고 답을 보내지 않는다", async () => {

@@ -2463,7 +2463,7 @@ function ownerKey() {
   return /^dk_[A-Za-z0-9]+$/.test(found || "") ? found : "";
 }
 function hideKeys(text) { return text.replace(/[cd]k_[A-Za-z0-9]{16,}/g, "(열쇠 가림)"); }
-// → { state, …답 }. ok 저장·읽기 됨 · off 영화관이 닫힘 · none 그 대화가 없음 · key 열쇠 거절 · taken 이 말의 답이 이미 있음 · bad 잘못 보냄 · lost 됐는지 모름
+// → { state, …답 }. ok 저장·읽기 됨 · off 영화관이 닫힘 · none 그 대화가 없음 · key 열쇠 거절 · taken 이 말의 답이 이미 있음 · newer 집사가 말을 더 해서 저장 안 함 · bad 잘못 보냄 · lost 됐는지 모름
 async function ownerApi(op, body = {}) {
   let status, j;
   try {
@@ -2471,7 +2471,7 @@ async function ownerApi(op, body = {}) {
     status = r.status; j = await r.json();
   } catch { return { state: "lost" }; }
   if (status === 200) return j?.[{ waiting: "talks", read: "messages", say: "message" }[op]] ? { ...j, state: "ok" } : { state: "off" }; // 이 기능이 없는 옛 서버는 405 나 다른 답을 준다
-  return { state: { 400: "bad", 401: "key", 403: "key", 404: op === "waiting" ? "off" : "none", 405: "off", 409: "taken" }[status] || "lost" };
+  return { state: { 400: "bad", 401: "key", 403: "key", 404: op === "waiting" ? "off" : "none", 405: "off", 409: j?.reason === "newer" ? "newer" : "taken" }[status] || "lost" };
 }
 function ownerWhy(state) {
   return {
@@ -2538,11 +2538,12 @@ async function ownerReply(talk, n) {
   if (messages.some((m) => m.id === answerId(talk, n))) return console.log(`#${n}에는 이미 답했어. 새로 보내지 않았어${left ? `\n${more}` : ""}`);
   if (!messages.some((m) => m.n === n && m.role === "me")) fail(`안 보냈어. #${n}은 집사가 한 말이 아니야. owner-talk read 에 나온 「답할 말」 번호를 써줘`);
   if (left?.n !== n) fail(`안 보냈어. ${more} 로 다시 읽고 한꺼번에 답해`);
-  const { state, message } = await ownerApi("say", { talk, id: answerId(talk, n), text });
+  const { state } = await ownerApi("say", { talk, to: n, id: answerId(talk, n), text });
   if (state === "lost") fail("답이 저장됐는지 몰라. 같은 명령을 다시 돌려줘. 이미 저장됐으면 새로 보내지 않아");
   if (state === "taken") return console.log(`#${n}에는 겹쳐 돈 다른 쪽이 먼저 답했어. 새로 보내지 않았어. 집사가 말을 더 했는지 확인해 → owner-talk read ${talk}`);
+  if (state === "newer") fail(`안 보냈어. ${more} 로 다시 읽고 한꺼번에 답해`);
   if (state !== "ok") fail(`안 보냈어. ${ownerWhy(state)}`);
-  console.log(`답했어 — 집사의 영화관 화면에 떠${message.n > messages.at(-1).n + 1 ? `\n${more}` : ""}`);
+  console.log("답했어 — 집사의 영화관 화면에 떠");
 }
 
 // 📬 우편함 들여다보기 — cron(--command)이 2분마다 부른다. 우리 집 신호 파일(Blob 공개 주소, 한 줄 `todo <개수> <해시>`)을 ETag로 보고, 304거나 할 일이 그대로면 NO_REPLY만.
