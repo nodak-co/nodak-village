@@ -18,7 +18,7 @@ const srv = http.createServer((q, s) => {
   let b = "";
   q.on("data", (d) => (b += d)).on("end", () => {
     const body = q.method === "POST" ? JSON.parse(b) : {};
-    if (q.method === "POST" && !["inbox", "alerts"].includes(body.op)) got.push(body); // 명령 뒤에 저절로 붙는 알림 확인은 안 센다
+    if (q.method === "POST" && !["inbox", "alerts"].includes(body.op) && body.me?.greeting !== true) got.push(body); // 명령 뒤에 저절로 붙는 알림·마중 인사 확인은 안 센다
     if (mode === "cut") return q.socket.destroy();
     const answer = () => { s.writeHead(ANSWER[mode][0], { "content-type": "application/json" }); s.end(ANSWER[mode][1]); };
     if (hold && body.rid) hold.push(answer); else answer();
