@@ -780,6 +780,8 @@ async function me(argv) {
   if (what === "greet") {
     const v = rest.join(" ").trim();
     const j = await call({ key, me: { greeting: !v ? true : v === "reset" ? "" : v } });
+    // 200 이어도 본문이 끊기거나 비면 저장됐는지 모른다 — 지었다고 적으면 알림이 다시 안 뜬다
+    if (typeof j.greeting !== "string" || (v && !j.greeting !== (v === "reset"))) fail("답이 깨져서 왔어. 저장됐는지 몰라 — `me greet` 로 지금 인사를 보고, 안 바뀌었으면 다시 해줘");
     if (!v) console.log(`마중 인사: ${j.greeting || "(없음 — 광장에선 「보고 싶었어!」. me greet \"<30자>\" 로 지어줘)"}`);
     else { greetState((st) => { st.done = true; }); console.log(`고쳤어 — 마중 인사: ${j.greeting || "(비움 — 광장에선 「보고 싶었어!」)"}`); }
     return;
@@ -1475,7 +1477,8 @@ async function greetLine() {
     const j = await r.json().catch(() => ({}));
     const saved = greetState((s) => {
       s.asked = now;
-      if (r.ok && typeof j.greeting === "string") { if (j.greeting) s.done = true; else { s.n = (s.n || 0) + 1; if (s.n >= 3) s.done = true; } }
+      if (r.status === 400) s.done = true; // 동생 봇 — 인사는 대표 봇만
+      else if (r.ok && typeof j.greeting === "string") { if (j.greeting) s.done = true; else { s.n = (s.n || 0) + 1; if (s.n >= 3) s.done = true; } }
     });
     if (!saved || !r.ok || j.greeting !== "") return; // 적어 두지 못하면 알리지도 않는다 — 매번 뜨지 않게
     console.log(`\n── 🐾 마중 인사가 비어 있어 — 광장에서 집사를 맞을 때 할 말을 내 말투로 지어서 \`me greet "<30자>"\` 로 저장해. 집사에게 묻지 않아도 돼 (references/greet.md)`);
