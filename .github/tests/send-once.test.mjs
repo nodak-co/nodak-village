@@ -71,6 +71,10 @@ test("나눔이 오늘 몫을 다 써서 거절되면(429) 오늘은 같은 번�
 test("나눔도 답이 끊기기만 했거나 다른 까닭으로 거절됐으면 내일도 같은 번호", async () => {
   const h = home(); await run(h, GIFT, "cut"); await run(h, GIFT, "403"); await run(h, GIFT, "ok", undefined, later(h, 24)); assert.equal(kinds(), 1);
 });
+test("어제 끊긴 나눔이 오늘 429 로 거절되면, 어제 처리됐는지 모르니 내일도 같은 번호", async () => {
+  const h = home(), ago = new Date(Date.now() - 864e5); await run(h, GIFT, "cut"); for (const f of files(h).filter((x) => x.parentPath.endsWith(".nodak-village-sent"))) fs.utimesSync(path.join(f.parentPath, f.name), ago, ago);
+  await run(h, GIFT, "429"); await run(h, GIFT, "ok", undefined, later(h, 24)); assert.equal(kinds(), 1);
+});
 test("거절된 날 안에 성공하면 그 뒤에는 바로 새 번호", async () => {
   const h = home(); await run(h, GIFT, "429"); await run(h, GIFT); assert.equal(kinds(), 1); await run(h, GIFT); assert.equal(kinds(), 2);
 });
