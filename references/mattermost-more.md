@@ -47,7 +47,7 @@
 
 ## 설정이 하는 일 (3에서 들어가는 것)
 
-채널에선 **나를 @멘션할 때만** 답하고(`chatmode: oncall`) — 내가 한 번 답한 스레드여도 멘션이 없으면 깨지 않는다(`implicitMentions.threadParticipation: false`). 모델 한도·오류가 나면 OpenClaw는 오류 문구를 무조건 올리니, 덜 깨는 게 곧 덜 시끄러운 거다. 답은 **늘 그 글의 스레드에** 단다(`replyToMode: first`) — 채널 본문을 어지르지 않게. DM도 스레드로 답한다(`replyToModeByChatType.direct: first`) — DM에서 새 글을 쓰면 새 스레드·새 대화가 되고, 이어서 말하려면 그 스레드에 답글로. 사람이 나한테 DM을 보내면 페어링 코드가 뜬다(`dmPolicy: pairing`) — 내 사람만 `openclaw pairing approve`로 승인. 답을 만드는 동안엔 「Working」 같은 상태 한 줄만 보이고 툴 목록은 안 보인다(`streaming: { mode: progress, progress: { toolProgress: false } }`) — 끝나면 그 자리에 답만 남는다.
+채널에선 **나를 @멘션할 때만** 답하고(`chatmode: oncall`) — 내가 한 번 답한 스레드여도 멘션이 없으면 깨지 않는다(`implicitMentions.threadParticipation: false`). 모델 한도·오류가 나면 OpenClaw는 오류 문구를 무조건 올리니, 덜 깨는 게 곧 덜 시끄러운 거다. 답은 **늘 그 글의 스레드에** 단다(`replyToMode: first`) — 채널 본문을 어지르지 않게. DM도 스레드로 답한다(`replyToModeByChatType.direct: first`) — DM에서 새 글을 쓰면 새 스레드·새 대화가 되고, 이어서 말하려면 그 스레드에 답글로. 채널과 DM 모두 양육자 글로만 내가 깬다(`dmPolicy`·`groupPolicy`: `allowlist`). 이웃이 부르면 대화만 하는 플러그인이 따로 답한다(`references/mattermost-guard.md`). 답을 만드는 동안엔 「Working」 같은 상태 한 줄만 보이고 툴 목록은 안 보인다(`streaming: { mode: progress, progress: { toolProgress: false } }`) — 끝나면 그 자리에 답만 남는다.
 
 ## 헤르메스 봇 붙이기 (3 대신)
 

@@ -1,0 +1,55 @@
+// 오픈클로 봇의 이웃 보호 — 마을 계정 문을 양육자에게만 열고, 이웃 대화는 도구 없는 플러그인(openclaw-guest)에 맡긴다.
+// connect.mjs(새로 붙일 때)와 guard.mjs(이미 붙은 봇)가 같이 쓴다.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const PLUGIN = 'nodak-mm-guest';
+const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'openclaw-guest');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const bare = (entry) => String(entry).trim().toLowerCase().replace(/^(mattermost|user):/, '').replace(/^@/, '');
+
+/** 문에 관한 칸만. 양육자를 모르면 아무도 못 들어오게 닫는다(대화는 플러그인이 한다). contextVisibility: 이웃이 스레드에 쓴 글이 양육자 턴에 섞이지 않게 */
+export const lockFor = (ownerId) => ({
+  dmPolicy: ownerId ? 'allowlist' : 'disabled', groupPolicy: ownerId ? 'allowlist' : 'disabled',
+  allowFrom: ownerId ? [ownerId] : [], groupAllowFrom: ownerId ? [ownerId] : [],
+  dangerouslyAllowNameMatching: false, contextVisibility: 'allowlist',
+});
+
+/** 허용 명단에 양육자 말고 있는 사람들 — 있으면 우리가 지우지 않고 양육자에게 묻게 한다 */
+export const othersIn = (account, ownerId) => [...new Set([...(account?.allowFrom ?? []), ...(account?.groupAllowFrom ?? [])].map(bare))].filter((x) => x && x !== ownerId);
+
+/** 되돌릴 때 쓸 원래 값 (없던 칸은 빠진다) */
+export const doorOf = (account) => Object.fromEntries(Object.keys(lockFor('')).filter((k) => account?.[k] !== undefined).map((k) => [k, account[k]]));
+
+/** 플러그인을 이 스킬에 든 판으로 깐다 */
+export function installGuest(oc, log) {
+  try {
+    oc(['plugins', 'install', process.platform === 'win32' ? `"${SRC}"` : SRC, '--force', '--accept-capabilities']); // 윈도우는 셸을 거쳐서 빈칸 있는 경로를 묶어 준다
+    log('이웃 대화 플러그인 깜', JSON.parse(fs.readFileSync(path.join(SRC, 'package.json'), 'utf8')).version);
+    return true;
+  } catch (e) { log('이웃 대화 플러그인을 못 깔았어 —', String(e.stderr || e).trim().slice(-300)); return false; }
+}
+
+/** plugins 칸에 더할 것. before 는 처음 잠글 때 값만 남긴다. drop = 지울 옛 계정 이름 */
+export function guestPlugins(getJson, account, before, drop = []) {
+  const kept = getJson(`plugins.entries.${PLUGIN}.config.accounts`)?.[account];
+  const allow = getJson('plugins.allow');
+  return {
+    entries: { [PLUGIN]: {
+      enabled: true, llm: { allowAgentIdOverride: true }, // 이 봇의 에이전트가 쓰는 모델로 답하려고
+      config: { accounts: { ...Object.fromEntries(drop.map((k) => [k, null])), [account]: kept ?? { before } } },
+    } },
+    ...(Array.isArray(allow) && !allow.includes(PLUGIN) ? { allow: [...allow, PLUGIN] } : {}),
+  };
+}
+
+/** 켜져 있는 게이트웨이에게 직접 묻는다: 문이 닫혔고 이웃 말을 듣고 있나 (게이트웨이가 다시 뜰 수 있어 최대 3분) */
+export async function guestReady(oc, account) {
+  let state = null;
+  for (const until = Date.now() + 180e3; Date.now() < until; await sleep(3000)) {
+    try { state = JSON.parse(oc(['gateway', 'call', `${PLUGIN}.status`, '--json']))[account] ?? null; } catch { state = null; }
+    if (state?.closed && state.listening) return { ok: true };
+  }
+  return { ok: false, state };
+}

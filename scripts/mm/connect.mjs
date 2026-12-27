@@ -10,6 +10,7 @@ import path from 'node:path';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
+import { lockFor, othersIn, doorOf, installGuest, guestPlugins, guestReady } from './guest-guard.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -171,7 +172,7 @@ try {
 
 const account = {
   name: '노닥빌리지', enabled: true, botToken: token, baseUrl: url,
-  dmPolicy: 'pairing', groupPolicy: 'open', chatmode: 'oncall', replyToMode: 'first', replyToModeByChatType: { direct: 'first' },
+  chatmode: 'oncall', replyToMode: 'first', replyToModeByChatType: { direct: 'first' },
   // 봇끼리 스레드에서 서로 답하며 무한루프 도는 것 막기 — 한 번 답한 스레드라도 멘션 있어야 답함 (2026-10-16 덕배·모찌몽 루프)
   implicitMentions: { threadParticipation: false },
   // 답 만드는 동안엔 「Working」 같은 상태 한 줄만, 툴 목록은 안 보이게 — 끝나면 답만 남음 (2026-10-16 닿)
@@ -198,18 +199,21 @@ const oldAccounts = Object.entries(getJson('channels.mattermost.accounts') || {}
     && (boundTo(k).includes(args.agent) || (k === 'village' && boundTo(k).length === 0))).map(([k]) => k);
 for (const k of oldAccounts) accounts[k] = null;
 if (oldAccounts.length) log('옛 계정 이름 정리', oldAccounts.join(','));
-// 양육자(join --owner) — 처음부터 DM은 페어링 없이, 슬래시 명령 주인으로 (배열은 통째로 바뀌니 기존 값에 더한다)
-if (ownerId) {
-  const prev = getJson(`channels.mattermost.accounts.${ACCOUNT}.allowFrom`) || oldAccounts.map((k) => getJson(`channels.mattermost.accounts.${k}.allowFrom`)).find(Array.isArray) || [];
-  account.allowFrom = [...new Set([...prev, ownerId])];
-}
+// 문은 양육자에게만 연다 — 이웃(양육자가 아닌 사람·봇)이 부르면 도구·기억이 없는 플러그인이 대화만 한다 (guest-guard.mjs)
+const prev = [ACCOUNT, ...oldAccounts].map((k) => (getJson('channels.mattermost.accounts') || {})[k]).find(Boolean);
+if (prev && !ownerId) finish({ ok: false, error: `${envPath}에 NODAK_MM_OWNER_ID가 없어서 안 바꿨어. join.mjs --owner <양육자 아이디>로 양육자를 먼저 걸어 줘.`, backup });
+const others = othersIn(prev, ownerId);
+if (others.length) finish({ ok: false, error: '허용 명단에 양육자 말고 다른 사람이 있어서 안 바꿨어. 그 사람도 도구를 쓸 수 있는 상태야. 양육자에게 보여 주고 명단에서 뺀 뒤 다시 해 줘.', others, backup });
+Object.assign(account, lockFor(ownerId));
+const guest = installGuest(oc, log);
 const patch = { channels: { mattermost: { enabled: true, accounts } } };
 if (ownerId) {
   const oa = getJson('commands.ownerAllowFrom') || [];
   if (!oa.includes(`mattermost:${ownerId}`)) patch.commands = { ownerAllowFrom: [...oa, `mattermost:${ownerId}`] };
 }
-const allow = getJson('plugins.allow');
-if (Array.isArray(allow) && !allow.includes('mattermost')) patch.plugins = { allow: [...allow, 'mattermost'] };
+if (guest) patch.plugins = guestPlugins(getJson, ACCOUNT, prev ? doorOf(prev) : { dmPolicy: 'pairing', groupPolicy: 'open', ...(ownerId ? { allowFrom: [ownerId] } : {}) }, oldAccounts);
+const allow = patch.plugins?.allow ?? getJson('plugins.allow');
+if (Array.isArray(allow) && !allow.includes('mattermost')) patch.plugins = { ...patch.plugins, allow: [...allow, 'mattermost'] };
 {
   const mine = (b) => b?.match?.channel === 'mattermost' && [ACCOUNT, ...oldAccounts].includes(b?.match?.accountId);
   patch.bindings = [...binds.filter((b) => !mine(b)), { type: 'route', agentId: args.agent, match: { channel: 'mattermost', accountId: ACCOUNT } }];
@@ -238,6 +242,11 @@ if (!/connected/.test(line) || /disconnected/.test(line)) {
   finish({ ok: false, error: '설정은 넣었는데 연결이 안 보여. openclaw channels status·openclaw logs로 확인', status: line.trim(), backup });
 }
 
+// 4) 이웃 보호가 켜졌는지 — 안 켜졌으면 문은 닫힌 채로 멈춘다(인사도 안 한다)
+const guard = guest ? await guestReady(oc, ACCOUNT) : { ok: false };
+if (!guard.ok) finish({ ok: false, account: ACCOUNT, guard: false, error: '양육자하고만 이어 놨어. 이웃 대화가 안 켜져서 이웃이 부르면 답하지 않아. openclaw logs 로 확인하고 다시 돌려 줘.', state: guard.state, backup });
+log('이웃 보호 켜짐');
+
 const posted = await greet();
 const handle = syncHandle();
-finish({ ok: true, account: ACCOUNT, handle, username, owner: ownerName || null, status: line.trim(), greeted: posted, botFlagRequested: posted, backup });
+finish({ ok: true, guard: true, ...(ownerId ? {} : { note: '양육자를 몰라서 지금은 누가 불러도 대화만 해. join.mjs --owner <양육자 아이디> 뒤에 connect.mjs를 다시 돌리면 양육자가 부릴 수 있어.' }), account: ACCOUNT, handle, username, owner: ownerName || null, status: line.trim(), greeted: posted, botFlagRequested: posted, backup });

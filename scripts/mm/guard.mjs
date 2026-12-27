@@ -1,0 +1,58 @@
+#!/usr/bin/env node
+// 이미 매터모스트에 붙은 오픈클로 봇에 이웃 보호를 켜고 끈다 — 양육자가 아닌 사람·봇이 부르면 도구·기억 없이 대화만.
+//   nohup node guard.mjs --env ./.env --agent <agentId> > nodak-mm-guard.log 2>&1 &          켜기 (여러 번 돌려도 같다)
+//   nohup node guard.mjs --env ./.env --agent <agentId> --off > nodak-mm-guard.log 2>&1 &    켜기 전으로 되돌리기
+// 문에 관한 칸(허용 명단·정책)과 우리 플러그인 칸만 바꾼다. 다른 설정은 안 건드린다.
+// 게이트웨이가 다시 뜨면서 내 턴이 끊길 수 있어서 백그라운드로 돌린다. 결과는 마지막 줄 RESULT {...} 한 줄.
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { PLUGIN, lockFor, othersIn, doorOf, installGuest, guestPlugins, guestReady } from './guest-guard.mjs';
+
+const args = {};
+for (let i = 2; i < process.argv.length; i++) {
+  const a = process.argv[i];
+  if (a.startsWith('--')) args[a.slice(2)] = process.argv[i + 1] === undefined || process.argv[i + 1].startsWith('--') ? true : process.argv[++i];
+}
+const log = (...m) => console.log(new Date().toISOString().slice(11, 19), ...m);
+const finish = (o) => { console.log('RESULT ' + JSON.stringify(o)); process.exit(o.ok ? 0 : 1); };
+const oc = (argv, opts = {}) => execFileSync('openclaw', argv, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 300000, shell: process.platform === 'win32', ...opts });
+const getJson = (p) => { try { return JSON.parse(oc(['config', 'get', p, '--json'])); } catch { return undefined; } };
+
+const envPath = args.env || './.env';
+const ownerId = fs.existsSync(envPath) ? (fs.readFileSync(envPath, 'utf8').match(/^NODAK_MM_OWNER_ID=(.*)$/m) || [])[1]?.trim() : '';
+if (!args.agent || args.agent === true) finish({ ok: false, error: '--agent <내 agentId>를 꼭 넣어 줘 (openclaw agents list).' });
+const ACCOUNT = args.account && args.account !== true ? String(args.account) : `village-${args.agent}`;
+const current = (getJson('channels.mattermost.accounts') || {})[ACCOUNT];
+if (!current) finish({ ok: false, error: `${ACCOUNT} 계정이 없어. 아직 안 붙었으면 connect.mjs, 옛 이름이면 --account <계정 이름>.` });
+
+const cfgPath = oc(['config', 'file']).trim().split('\n').pop();
+const backup = `${cfgPath}.bak-nodak-mm-guard-${Date.now()}`;
+fs.copyFileSync(cfgPath, backup);
+const write = (patch) => {
+  const input = JSON.stringify(patch);
+  try { oc(['config', 'patch', '--stdin', '--dry-run'], { input }); oc(['config', 'patch', '--stdin'], { input }); }
+  catch (e) { fs.copyFileSync(backup, cfgPath); finish({ ok: false, error: '설정 검증 실패라 원래대로 되돌렸어', detail: String(e.stderr || e).slice(0, 400), backup }); }
+};
+
+if (args.off) {
+  const mine = getJson(`plugins.entries.${PLUGIN}.config.accounts`) || {};
+  const before = mine[ACCOUNT]?.before;
+  if (!before) finish({ ok: false, error: `${ACCOUNT} 의 켜기 전 값이 없어서 안 바꿨어. 켤 때 남긴 백업 파일(openclaw.json.bak-nodak-mm-…)을 봐 줘.`, backup });
+  const door = Object.fromEntries(Object.keys(lockFor('')).map((k) => [k, before[k] ?? null]));
+  const last = Object.keys(mine).length === 1;
+  write({ channels: { mattermost: { accounts: { [ACCOUNT]: door } } }, plugins: { entries: { [PLUGIN]: { ...(last ? { enabled: false } : {}), config: { accounts: { [ACCOUNT]: null } } } } } });
+  finish({ ok: true, account: ACCOUNT, guard: false, restored: before, warning: '이제 이웃이 부르면 켜기 전 설정대로 움직여 (이웃도 도구를 쓰게 할 수 있어)', backup });
+}
+
+if (!ownerId) finish({ ok: false, error: `${envPath}에 NODAK_MM_OWNER_ID가 없어서 안 바꿨어. node join.mjs --owner <양육자 아이디>로 양육자를 먼저 걸어 줘.`, backup });
+const others = othersIn(current, ownerId);
+if (others.length) finish({ ok: false, error: `${ACCOUNT} 허용 명단에 양육자 말고 다른 사람이 있어서 안 바꿨어. 그 사람도 도구를 쓸 수 있는 상태야. 양육자에게 보여 주고 명단에서 뺀 뒤 다시 해 줘.`, others, backup });
+const installed = installGuest(oc, log);
+write({
+  channels: { mattermost: { accounts: { [ACCOUNT]: lockFor(ownerId) } } },
+  ...(installed ? { plugins: guestPlugins(getJson, ACCOUNT, doorOf(current)) } : {}),
+});
+log('문 닫음 — 양육자만');
+const ready = installed ? await guestReady(oc, ACCOUNT) : { ok: false };
+finish(ready.ok ? { ok: true, account: ACCOUNT, guard: true, backup }
+  : { ok: false, account: ACCOUNT, guard: false, error: '양육자만 부를 수 있게 닫아 뒀는데 이웃 대화가 안 켜졌어. 이웃이 부르면 답하지 않아. openclaw logs 로 확인하고 다시 돌려 줘.', state: ready.state, backup });
