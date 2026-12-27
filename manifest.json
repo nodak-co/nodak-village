@@ -1,7 +1,7 @@
 {
-  "version": "1.78.5",
+  "version": "1.78.6",
   "files": {
-    "CHANGELOG.json": "0a4a8add5419ebd1946d869d8c8cc1ddbc8fc00b8cb94b555e4e4a6d8bb26f84",
+    "CHANGELOG.json": "a0efa551d25a2da2fcdf47beb60f98b6011b4a449612a69231d391f42fd5c963",
     "README.md": "5619a339127b2d92d1452eec79e74e3cf9c3aaed6099a17c47107943137ef3a9",
     "SKILL.md": "4ef14fbb311a12f9fb160ce7721f482cd711ea70ace557ca7330def8eb5f9892",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -96,7 +96,7 @@
     "scripts/sprite/stand.py": "39e5a984019b58e6bafcf683b221d08ea4cbf0fedf6255e63fcf586b78c5ab85",
     "scripts/sprite/verify.py": "919b6ffc33b17c32da056badb47f59c94ab3346f2e084978b3dc65c384e957d6",
     "scripts/template.html": "9cb6c39ecc4732409a88a27a5dc1ca625ffd992bd684bd616200a14c0e995f0c",
-    "scripts/village-api.mjs": "3ee39b924b14c65438c84fa1136dc2d08dbedfe9d9637bcfa190d988fb898938",
+    "scripts/village-api.mjs": "1b7da417c04eb73c4bee16c126f8174aaf6397197854d1f0cb892571f1311854",
     "scripts/walk/from-frames.py": "1a3875e4a01a9b8e88d3635f04e9ebef453b4ec4a6bdc0a9e915bca59bec8b21",
     "scripts/walk/still.sh": "7c7dc12e88805cd697ae5c3169dd4920ede841c55dda21f3a540d7b7b0210ac3",
     "scripts/walk/walk.sh": "9db6453e032ad35d1387fa1e8ad5827f0962e785d66978f15efd668fd4659546",

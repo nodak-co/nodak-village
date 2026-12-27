@@ -484,12 +484,14 @@ async function acorn(who, n, note) {
 }
 
 // 도토리 보내기 — 응답 없이 끊기면 같은 번호로 한 번 더 (QA 10/5 — 다시 보내면 두 번 나갔음)
-function postAcorns(body) { return sendOnce("/api/acorns", body, { tries: 2, timeout: 30000 }); }
+function postAcorns(body) { return sendOnce("/api/acorns", body, { tries: 2, timeout: 30000, daily: !body.pay }); }
 
 // 두 번 처리되면 안 되는 요청(도토리·주문·모닥불 말)을 요청 번호(rid)를 붙여 보낸다. 마을은 같은 번호를 한 번만 처리한다
-//   번호는 보내기 전에 파일로 적고, 답을 받으면 끝난 때를 남긴다 → 답을 못 받은 뒤 다시 돌리거나 동시에 돌린 같은 명령은 같은 번호, 답을 받은 뒤 시작한 명령은 새 번호
+//   번호는 보내기 전에 파일로 적고, 처리됐다는 답이나 그 번호의 주문이 끝났다는 답(why: ended)을 받으면 끝난 때를 남긴다 → 그 전에 다시 돌리거나 동시에 돌린 같은 명령은 같은 번호, 그 뒤 시작한 명령은 새 번호
+//   다른 거절(400·403·409·429…)은 번호를 남긴다. 마을이 번호를 보기 전에 거절하기도 해서, 앞서 답이 끊긴 요청이 처리됐는지 알 수 없다. 처리된 적 없는 번호는 다시 가도 새 요청으로 처리된다
 //   파일 이름 = 주소·열쇠·내용의 해시라 봇이나 내용이 다르면 따로 센다. 열쇠와 내용은 파일에 안 남는다. day = 날이 바뀌면 새 요청인 것(모닥불)
-async function sendOnce(path, body, { tries = 1, timeout, day = "" } = {}) {
+//   daily = 하루 몫이 있는 것(도토리 나눔). 429 는 오늘 몫이 끝났다는 답이라 자정(한국)에 끝난 것으로 적는다. 마을은 같은 번호를 오늘 준 것에서만 찾아서, 내일 그 번호로 가면 도토리는 안 가고 「줬어」만 나온다. 어제까지 만든 번호는 그날 처리됐을 수 있어 그대로 남긴다
+async function sendOnce(path, body, { tries = 1, timeout, day = "", daily = false } = {}) {
   const dir = join(dirname(ENV_FILE), ".nodak-village-sent");
   const file = join(dir, createHash("sha256").update(JSON.stringify([API, key, path, body, day])).digest("hex").slice(0, 32));
   let no;
@@ -507,12 +509,13 @@ async function sendOnce(path, body, { tries = 1, timeout, day = "" } = {}) {
   for (let i = 1; !got; i++) try { got = await send(); } catch (e) { if (i >= tries) fail(`답을 못 받았어 (${e.cause?.code || e.message}). 처리됐는지 몰라. 같은 명령을 글자 그대로 다시 돌려줘 — 같은 번호로 가서 두 번 처리되지 않아`); }
   const { r, j } = got;
   if (r.status >= 500 || r.status === 408) fail(`${j.error || `서버가 ${r.status}로 답했어`}\n  처리됐는지 확실하지 않아. 다시 할 땐 같은 명령을 글자 그대로 돌려줘 — 같은 번호로 가서 두 번 처리되지 않아`);
-  answered(no.file);
+  if (r.ok || j.why === "ended") answered(no.file);
+  else if (daily && r.status === 429 && kstDay(statSync(no.file).mtime.toISOString()) === kstDay()) answered(no.file, Date.parse(`${kstDay()}T24:00:00+09:00`));
   if (!r.ok) fail(`${j.error || `서버가 ${r.status}로 답했어`}${j.why === "ended" ? " (같은 명령을 다시 돌리면 새 주문이야)" : ""}`);
   if (j.dup || j.already) console.log("(앞서 보냈을 때 이미 처리됐어. 이번엔 새로 하지 않았어 — 정말 한 번 더 할 때만 같은 명령을 다시 돌려줘)");
   return j;
 }
-// 이번에 쓸 요청 번호. 파일은 <해시>.<순번>, 답을 받으면 <해시>.<순번>.done 이 하나 더 생긴다(고친 때 = 끝난 때)
+// 이번에 쓸 요청 번호. 파일은 <해시>.<순번>, 끝나면 <해시>.<순번>.done 이 하나 더 생긴다(고친 때 = 끝난 때)
 //   이 명령이 시작한 뒤에 끝난 번호는 겹쳐 돈 같은 명령의 것이라 그대로 쓴다. 순번 파일은 먼저 만든 쪽만 성공하고 이름이 안 바뀌어서, 동시에 돌아도 번호가 하나다
 //   끝난 파일도 지우지 않는다 — 지우면 순번이 처음으로 돌아가, 동시에 돌던 쪽이 방금 만든 번호까지 지우거나 못 볼 수 있다
 async function requestNo(dir, name) {
@@ -530,9 +533,13 @@ async function requestNo(dir, name) {
     await new Promise((r) => setTimeout(r, 50));
   }
 }
-function answered(file) {
-  try { writeFileSync(`${file}.done`, "", { flag: "wx" }); utimesSync(`${file}.done`, new Date(), new Date()); } catch (e) { // 있으면 겹쳐 돈 쪽이 먼저 답을 받았다
-    if (e.code !== "EEXIST") console.error(`! 요청이 끝난 것을 못 적었어 (${e.code}). 같은 명령을 또 하면 「이미 처리됐어」로 나올 수 있어 → ${file}`);
+function answered(file, at = Date.now()) {
+  const done = `${file}.done`;
+  try {
+    try { writeFileSync(done, "", { flag: "wx" }); } catch (e) { if (e.code !== "EEXIST") throw e; if (statSync(done).mtimeMs <= at) return; } // 겹쳐 돈 쪽이 먼저 끝냈으면 그때 그대로
+    utimesSync(done, at / 1000, at / 1000);
+  } catch (e) {
+    console.error(`! 요청이 끝난 것을 못 적었어 (${e.code}). 같은 명령을 또 하면 「이미 처리됐어」로 나올 수 있어 → ${file}`);
   }
 }
 function sitOnce(body) { return sendOnce("/api/village?sit", body); }
