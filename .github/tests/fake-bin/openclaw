@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+// 가짜 openclaw — 설정 파일 하나($FAKE_OC/openclaw.json)를 읽고 고친다. FAKE_OC_MODE: noinstall(플러그인 못 깜) · deaf(이웃 말을 못 들음)
+import fs from 'node:fs';
+import path from 'node:path';
+const root = process.env.FAKE_OC, file = path.join(root, 'openclaw.json'), mode = process.env.FAKE_OC_MODE;
+const [a, b, c] = process.argv.slice(2);
+const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+const merge = (to, from) => { for (const [k, v] of Object.entries(from)) { if (v === null) delete to[k]; else if (typeof v === 'object' && !Array.isArray(v)) to[k] = merge(to[k] && typeof to[k] === 'object' ? to[k] : {}, v); else to[k] = v; } return to; };
+const no = (m) => { console.error(m); process.exit(1); };
+if (a === '--version') console.log('OpenClaw 2026.12.21');
+else if (a === 'plugins' && b === 'list') console.log('mattermost');
+else if (a === 'plugins' && b === 'install') { if (mode === 'noinstall') no('install refused'); const id = JSON.parse(fs.readFileSync(path.join(c, 'openclaw.plugin.json'), 'utf8')).id; fs.appendFileSync(path.join(root, 'installed'), `${id}\n`); }
+else if (a === 'config' && b === 'file') console.log(file);
+else if (a === 'config' && b === 'get') { const v = c.split('.').reduce((o, k) => o?.[k], read()); if (v === undefined) no('not found'); console.log(JSON.stringify(v)); }
+else if (a === 'config' && b === 'patch') { const next = merge(read(), JSON.parse(fs.readFileSync(0, 'utf8'))); if (!process.argv.includes('--dry-run')) fs.writeFileSync(file, JSON.stringify(next)); }
+else if (a === 'channels') for (const k of Object.keys(read().channels?.mattermost?.accounts ?? {})) console.log(`- Mattermost ${k} (x): enabled, configured, running, connected`);
+else if (a === 'gateway' && b === 'call') { const p = read().plugins?.entries?.['nodak-mm-guest']; if (!p?.enabled) no('unknown method'); console.log(JSON.stringify(Object.fromEntries(Object.keys(p.config.accounts).map((k) => [k, { closed: true, listening: mode !== 'deaf' }])))); }
+else no(`모르는 명령 ${process.argv.slice(2).join(' ')}`);
