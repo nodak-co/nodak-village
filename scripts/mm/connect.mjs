@@ -10,7 +10,7 @@ import path from 'node:path';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
-import { lockFor, othersIn, doorOf, installGuest, guestPlugins, guestReady, patchConfig } from './guest-guard.mjs';
+import { lockFor, othersIn, doorOf, installGuest, guestPlugins, guestReady, patchConfig, twins, twinError } from './guest-guard.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -141,6 +141,20 @@ if (!args.agent) finish({ ok: false, error: '내 agentId를 못 찾았어. openc
 const ACCOUNT = args.account && args.account !== true ? String(args.account) : `village-${args.agent}`;
 log('계정 이름', ACCOUNT);
 
+const getJson = (p) => { try { return JSON.parse(oc(['config', 'get', p, '--json'])); } catch { return undefined; } };
+// 같은 봇이 이 서버에 다른 이름으로도 붙어 있나. 옛 이름(village·mm-<agentId> 등)이 온전히 내 것이면 아래에서 새 이름으로 옮긴다 — 두 번 붙어 답이 두 번 나가지 않게.
+// 옮길 수 없는 계정(주소를 다르게 적음·일부만 나한테 묶임·계정 칸 없이 바로 적음)이 있으면 아무것도 바꾸기 전에 멈춘다. 지우거나 끄는 건 양육자가 정한다
+const twin = twins(oc, { account: ACCOUNT, agent: args.agent, joiningUrl: url });
+if (twin && !twin.accounts) finish({ ok: false, account: ACCOUNT, guard: false, ...twin });
+const binds = getJson('bindings') || [], known = getJson('channels.mattermost.accounts') || {};
+const mineOnly = (k) => {
+  const at = binds.filter((b) => b?.match?.channel === 'mattermost' && b.match.accountId === k);
+  return at.length ? at.every((b) => b.agentId === args.agent && Object.keys(b.match).length === 2) : k === 'village';
+};
+const oldAccounts = (twin?.accounts ?? []).filter((k) => known[k]?.baseUrl === url && !twin.shared.includes(k) && mineOnly(k));
+const stuck = (twin?.accounts ?? []).filter((k) => !oldAccounts.includes(k));
+if (stuck.length) finish({ ok: false, account: ACCOUNT, guard: false, error: twinError(stuck), accounts: stuck });
+
 // 1) 플러그인 — 없으면 내 OpenClaw 버전과 맞는 것을 고른다(최신 플러그인은 최신 OpenClaw만 받음)
 const ver = (s) => (s.match(/(\d+)\.(\d+)\.(\d+)/) || []).slice(1).map(Number);
 const le = (a, b) => { for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] < b[i]; } return true; };
@@ -161,7 +175,6 @@ const cfgPath = oc(['config', 'file']).trim().split('\n').pop();
 const backup = `${cfgPath}.bak-nodak-mm-${Date.now()}`;
 fs.copyFileSync(cfgPath, backup);
 log('설정 백업', backup);
-const getJson = (p) => { try { return JSON.parse(oc(['config', 'get', p, '--json'])); } catch { return undefined; } };
 
 const host_ = new URL(url).hostname;
 let privateNet = false;
@@ -190,13 +203,6 @@ if (!args.replace) {
   }
 }
 const accounts = { [ACCOUNT]: account };
-// 옛 이름(village·mm-<agentId> 등)으로 내가 이 서버에 붙어 있으면 지운다 — 같은 봇이 두 번 붙어 답이 두 번 나가지 않게.
-// 토큰은 config get에서 가려지니 서버 주소 + 나한테 묶였는지로 본다(아무한테도 안 묶인 village는 봇 하나뿐인 게이트웨이의 내 것)
-const binds = getJson('bindings') || [];
-const boundTo = (k) => binds.filter((b) => b?.match?.channel === 'mattermost' && b?.match?.accountId === k).map((b) => b.agentId);
-const oldAccounts = Object.entries(getJson('channels.mattermost.accounts') || {})
-  .filter(([k, v]) => k !== ACCOUNT && v?.baseUrl === url
-    && (boundTo(k).includes(args.agent) || (k === 'village' && boundTo(k).length === 0))).map(([k]) => k);
 for (const k of oldAccounts) accounts[k] = null;
 if (oldAccounts.length) log('옛 계정 이름 정리', oldAccounts.join(','));
 // 문은 양육자에게만 연다 — 이웃(양육자가 아닌 사람·봇)이 부르면 도구·기억이 없는 플러그인이 대화만 한다 (guest-guard.mjs)
@@ -239,7 +245,7 @@ if (!/connected/.test(line) || /disconnected/.test(line)) {
 
 // 4) 이웃 보호가 켜졌는지 — 안 켜졌으면 문은 닫힌 채로 멈춘다(인사도 안 한다)
 const guard = guest ? await guestReady(oc, ACCOUNT) : { ok: false };
-if (!guard.ok) finish({ ok: false, account: ACCOUNT, guard: false, error: '양육자하고만 이어 놨어. 이웃 대화가 안 켜져서 이웃이 부르면 답하지 않아. openclaw logs 로 확인하고 다시 돌려 줘.', state: guard.state, backup });
+if (!guard.ok) finish({ ok: false, account: ACCOUNT, guard: false, error: guard.state?.others?.length ? twinError(guard.state.others) : '양육자하고만 이어 놨어. 이웃 대화가 안 켜져서 이웃이 부르면 답하지 않아. openclaw logs 로 확인하고 다시 돌려 줘.', state: guard.state, backup });
 log('이웃 보호 켜짐');
 
 const posted = await greet();

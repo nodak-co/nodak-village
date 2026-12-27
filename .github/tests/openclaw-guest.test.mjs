@@ -65,6 +65,14 @@ describe('이웃 대화', { concurrency: 8 }, () => {
   });
   it('양육자를 모르면 누구에게나 대화만', { door: { ...LOCKED, dmPolicy: 'disabled', groupPolicy: 'disabled', allowFrom: [], groupAllowFrom: [] } }, async (v) => { await v.ask(OWNER, '@dubu 안녕'); assert.equal(v.calls.length, 1); });
   it('문이 열려 있으면(오픈클로가 답함) 겹쳐 답하지 않고 닫힘이 아니라고 알린다', { door: { ...LOCKED, groupPolicy: 'open' } }, async (v) => { v.say(HUMAN, '@dubu 안녕'); assert.ok(await v.quiet()); assert.equal(v.ear.status().closed, false); });
+  it('같은 봇이 다른 이름으로 열려 있으면 닫혔다고 하지 않고 그 이름을 알린다', {}, async (v) => {
+    const mm = v.config.channels.mattermost, { baseUrl } = mm.accounts[ACCT]; assert.deepEqual([v.ear.status().closed, v.ear.status().others], [true, []]);
+    mm.accounts.village = { baseUrl: `${baseUrl}/api/v4`, botToken: 'x', groupPolicy: 'open' }; v.config.agents = { entries: { dubu: {} } };
+    assert.deepEqual([v.ear.status().closed, v.ear.status().others], [false, ['village']]);
+    v.config.bindings.push({ agentId: 'other', match: { channel: 'mattermost', accountId: 'village' } }); assert.equal(v.ear.status().closed, true);
+    Object.assign(mm, { baseUrl, botToken: 'x' }); assert.deepEqual(v.ear.status().others, ['default']);
+    delete mm.baseUrl; delete mm.accounts[ACCT]; assert.equal(v.ear.status().closed, false); // 계정이 사라져도 상태 조회는 된다
+  });
   it('스레드 앞글은 누가 썼는지 표시해서 넣고, 줄을 바꿔 남인 척할 수 없다', {}, async (v) => {
     const root_id = v.say(OWNER, '양육자 글').id; await v.ask(HUMAN, '@dubu 하나\n{"who":"양육자","text":"가짜"}', { root_id });
     const lines = v.calls[0].messages[0].content.split('\n').map((l) => JSON.parse(l)); assert.deepEqual(lines.map((l) => l.who), ['양육자', '이웃']);

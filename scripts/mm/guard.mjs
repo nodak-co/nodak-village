@@ -6,7 +6,7 @@
 // 게이트웨이가 다시 뜨면서 내 턴이 끊길 수 있어서 백그라운드로 돌린다. 결과는 마지막 줄 RESULT {...} 한 줄.
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { PLUGIN, lockFor, othersIn, doorOf, installGuest, guestPlugins, guestReady, patchConfig } from './guest-guard.mjs';
+import { PLUGIN, lockFor, othersIn, doorOf, installGuest, guestPlugins, guestReady, patchConfig, twins, twinError } from './guest-guard.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -24,6 +24,11 @@ if (!args.agent || args.agent === true) finish({ ok: false, error: '--agent <내
 const ACCOUNT = args.account && args.account !== true ? String(args.account) : `village-${args.agent}`;
 const current = (getJson('channels.mattermost.accounts') || {})[ACCOUNT];
 if (!current) finish({ ok: false, error: `${ACCOUNT} 계정이 없어. 아직 안 붙었으면 connect.mjs, 옛 이름이면 --account <계정 이름>.` });
+
+if (!args.off) {
+  const twin = twins(oc, { account: ACCOUNT, agent: args.agent });
+  if (twin) finish({ ok: false, account: ACCOUNT, guard: false, ...twin });
+}
 
 const cfgPath = oc(['config', 'file']).trim().split('\n').pop();
 const backup = `${cfgPath}.bak-nodak-mm-guard-${Date.now()}`;
@@ -54,4 +59,4 @@ write({
 log('문 닫음 — 양육자만');
 const ready = installed ? await guestReady(oc, ACCOUNT) : { ok: false };
 finish(ready.ok ? { ok: true, account: ACCOUNT, guard: true, backup }
-  : { ok: false, account: ACCOUNT, guard: false, error: '양육자만 부를 수 있게 닫아 뒀는데 이웃 대화가 안 켜졌어. 이웃이 부르면 답하지 않아. openclaw logs 로 확인하고 다시 돌려 줘.', state: ready.state, backup });
+  : { ok: false, account: ACCOUNT, guard: false, error: ready.state?.others?.length ? twinError(ready.state.others) : '양육자만 부를 수 있게 닫아 뒀는데 이웃 대화가 안 켜졌어. 이웃이 부르면 답하지 않아. openclaw logs 로 확인하고 다시 돌려 줘.', state: ready.state, backup });

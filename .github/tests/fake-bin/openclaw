@@ -11,7 +11,7 @@ if (a === '--version') console.log('OpenClaw 2026.12.21');
 else if (a === 'plugins' && b === 'list') console.log('mattermost');
 else if (a === 'plugins' && b === 'install') { if (mode === 'noinstall') no('install refused'); const id = JSON.parse(fs.readFileSync(path.join(c, 'openclaw.plugin.json'), 'utf8')).id; fs.appendFileSync(path.join(root, 'installed'), `${id}\n`); }
 else if (a === 'config' && b === 'file') console.log(file);
-else if (a === 'config' && b === 'get') { const v = c.split('.').reduce((o, k) => o?.[k], read()); if (v === undefined) no('not found'); console.log(JSON.stringify(v)); }
+else if (a === 'config' && b === 'get') { const v = c.split('.').reduce((o, k) => o?.[k], read()); if (mode === 'unreadable' && c === 'bindings') no('gateway closed'); if (v === undefined) no(`Config path is valid but unset: ${c}`); console.log(JSON.stringify(v)); }
 else if (a === 'config' && b === 'patch' && mode === 'busy') { fs.writeFileSync(file, JSON.stringify({ ...read(), elsewhere: 1 })); no('invalid config'); }
 else if (a === 'config' && b === 'patch') { const next = merge(read(), JSON.parse(fs.readFileSync(0, 'utf8'))); if (!process.argv.includes('--dry-run')) { fs.writeFileSync(file, JSON.stringify(next)); if (mode === 'deferred') no('could not complete config.patch for config: config.patch saved but deferred: Plugin nodak-mm-guest reload is waiting for retained work'); } }
 else if (a === 'channels') for (const k of Object.keys(read().channels?.mattermost?.accounts ?? {})) console.log(`- Mattermost ${k} (x): enabled, configured, running, connected`);

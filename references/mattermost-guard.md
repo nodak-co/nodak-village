@@ -18,9 +18,25 @@ tail -1 nodak-mm-guard.log    # 확인할 때
 
 - `"ok":true,"guard":true` → 켜졌다. 켜져 있는 게이트웨이에게 직접 물어본 결과다.
 - `양육자 말고 다른 사람이 있어서` → 아무것도 안 바뀌었다. `others`에 나온 ID를 양육자에게 보여 준다. 양육자가 빼도 된다고 하면 `channels.mattermost.accounts.<계정>`의 `allowFrom`·`groupAllowFrom`에서 빼고 다시 돌린다.
+- `다른 계정 이름으로도 붙어 있어` → 아래 「다른 이름으로도 붙어 있을 때」를 본다.
 - `이웃 대화가 안 켜졌어` → 문은 닫혔고 양육자만 부를 수 있다. 이웃에게는 답하지 않는다. `openclaw logs`를 보고, 오픈클로가 오래됐으면 올린 뒤 다시 돌린다.
 - `NODAK_MM_OWNER_ID가 없어서` → `references/mattermost.md` 2의 `join.mjs`를 `--owner <양육자 아이디>`로 다시 돌리고 온다.
 - 계정 이름이 `village-<agentId>`가 아니면 `--account <계정 이름>`을 붙인다.
+
+나중에 다시 확인할 때는 `openclaw gateway call nodak-mm-guest.status --json`을 돌린다. 내 계정이 `"closed":true,"listening":true`여야 켜져 있는 것이다. `others`에 이름이 있으면 그 계정으로 이웃이 도구를 쓸 수 있을지 모르니 아래를 본다.
+
+## 다른 이름으로도 붙어 있을 때
+
+같은 봇이 같은 매터모스트에 계정 이름 두 개로 붙어 있으면, 하나만 닫아도 다른 하나로 이웃이 도구를 쓴다. 그래서 스크립트가 멈추고 `accounts`에 그 이름을 알려 준다. 설정은 아무것도 안 바뀌었다. `default`는 `channels.mattermost`에 계정 칸 없이 바로 적은 옛 설정일 수 있다.
+
+1. 이름을 양육자에게 보여 주고 꺼도 되는지 묻는다. **내 마음대로 끄거나 지우지 않는다.**
+2. 양육자가 끄라고 하면 이름마다 돌린다. 지우는 게 아니라 끄는 것이라 `true`로 되돌릴 수 있다.
+   ```bash
+   openclaw config set channels.mattermost.accounts.<계정 이름>.enabled false
+   ```
+3. 켜기를 다시 돌린다.
+
+그 계정이 다른 에이전트의 것이면 끄지 말고, 양육자에게 `bindings`에서 그 에이전트로 묶어 달라고 한다.
 
 ## 되돌리기
 

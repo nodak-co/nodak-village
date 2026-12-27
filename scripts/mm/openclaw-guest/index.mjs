@@ -28,6 +28,59 @@ export function readDoor(mattermost, accountId) {
   return closed ? { closed, owner } : { closed: false };
 }
 
+// ── 같은 봇이 이 서버에 다른 이름으로도 붙어 있나 (guard.mjs·connect.mjs 도 여기 것을 쓴다). 계정 목록·담당 에이전트는 오픈클로가 정하는 규칙 그대로 ──
+const norm = (v) => String(v ?? '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+const accountKey = (v) => norm(v) || 'default';
+/** 주소에서 서버만: http/https·대소문자·끝의 / 와 /api/v4 는 안 가린다 */
+const serverOf = (url) => {
+  const s = String(url).trim().toLowerCase();
+  let at = s; try { const u = new URL(s); at = u.host + u.pathname; } catch {}
+  return at.replace(/\/+$/, '').replace(/\/api\/v4$/, '').replace(/\/+$/, '');
+};
+
+/** 실제로 붙는 계정들. 이름 있는 계정은 channels.mattermost 에 바로 적은 값을 물려받고, 거기 주소·토큰이 있으면 default 계정이 하나 더 붙는다 */
+function allAccounts(config, env) {
+  const { accounts, ...base } = config.channels?.mattermost ?? {};
+  const names = Object.keys(accounts ?? {});
+  if (!names.some((n) => accountKey(n) === 'default') && (names.length === 0 || (base.baseUrl && (base.botToken || env.MATTERMOST_BOT_TOKEN)))) names.push('default');
+  return names.map((name) => {
+    const a = { ...base, ...accounts?.[name] }, byEnv = accountKey(name) === 'default' ? env : {};
+    return { name, on: base.enabled !== false && a.enabled !== false && Boolean(a.botToken || byEnv.MATTERMOST_BOT_TOKEN), url: a.baseUrl || byEnv.MATTERMOST_URL };
+  });
+}
+
+/** 묶임이 없는 계정이 가는 에이전트 (정해지지 않으면 undefined — 오픈클로도 그 글을 처리하지 않는다) */
+function defaultAgent({ agents = {} }) {
+  if (!agents.entries && !agents.list) return 'main';
+  const all = agents.entries ? Object.entries(agents.entries).map(([id, a]) => ({ ...a, id })) : agents.list;
+  const chosen = agents.ownership === 'explicit' ? all.filter((a) => norm(a.id) === norm(agents.defaults?.systemAgent?.agentId)) : all.filter((a) => a.default === true);
+  return chosen.length === 1 ? norm(chosen[0].id) : all.length === 1 ? norm(all[0].id) : undefined;
+}
+
+/** 이 계정의 글이 갈 수 있는 에이전트 모두 (한 채널·한 사람만 따로 묶은 것도. 같은 자리를 여러 번 묶었으면 먼저 적힌 것) */
+export function agentsOf(config, account) {
+  const at = (b) => String(b.match.accountId ?? '').trim();
+  const mine = (config.bindings ?? []).filter((b) => norm(b?.match?.channel) === 'mattermost' && (at(b) === '*' || accountKey(at(b)) === accountKey(account)));
+  const part = (b) => Boolean(b.type === 'acp' || b.match.peer || b.match.guildId || b.match.teamId || b.match.roles);
+  const whole = mine.filter((b) => !part(b)), first = whole.find((b) => at(b) !== '*') ?? whole[0];
+  const parts = new Map();
+  for (const b of mine.filter(part)) {
+    const { peer, guildId, teamId, roles } = b.match, spot = JSON.stringify([b.type === 'acp', peer?.kind, peer?.id, guildId, teamId, roles]);
+    if (!parts.has(spot)) parts.set(spot, norm(b.agentId));
+  }
+  return new Set([...parts.values(), first ? norm(first.agentId) : defaultAgent(config)]);
+}
+
+/** account 말고 이 에이전트가 같은 서버에 붙어 있는 계정 이름들. 하나라도 있으면 account 만 잠가도 이웃이 그 계정으로 도구를 쓸 수 있다.
+ *  joiningUrl = 이제 붙이는 중이라 account 의 주소·묶임을 설정에서 읽지 않고 이 주소와 agent 로 본다 */
+export function otherAccounts(config, { account, agent, joiningUrl, env = process.env }) {
+  const all = allAccounts(config, env), url = joiningUrl ?? all.find((a) => a.name === account)?.url;
+  if (!url) throw new Error(`${account} 계정의 주소를 모른다`);
+  const agents = new Set([...(agent ? [norm(agent)] : []), ...(joiningUrl ? [] : agentsOf(config, account))]);
+  return all.filter((a) => a.name !== account && a.on && a.url && serverOf(a.url) === serverOf(url)
+    && [...agentsOf(config, a.name)].some((id) => id && agents.has(id))).map((a) => a.name);
+}
+
 export function makeLimiter() {
   const hits = new Map(); // 칸 → 답한 시각들
   // 하나라도 넘으면 거절하고, 거절한 건 어느 칸에도 세지 않는다
@@ -178,7 +231,11 @@ export function listen({ accountId, currentConfig, complete, log, signal }) {
   }
   signal.addEventListener('abort', () => { clearTimeout(retry); ws?.close(); });
   connect();
-  return { status: () => { door(); return { ...state }; } };
+  return { status: () => {
+    const { closed } = door();
+    try { const others = otherAccounts(currentConfig(), { account: accountId }); return { ...state, closed: closed && others.length === 0, others }; }
+    catch (e) { return { ...state, closed: false, others: [], error: e.message }; } // 한 계정을 못 읽어도 다른 계정 상태는 알려 준다
+  } };
 }
 
 export default {

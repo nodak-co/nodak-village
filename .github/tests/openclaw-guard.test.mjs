@@ -37,7 +37,7 @@ function bot(config = {}, { owner = OWNER } = {}) {
   fs.writeFileSync(path.join(home, 'mm-test'), `NODAK_MM_URL=${url}\nNODAK_MM_TOKEN=${token}\nNODAK_MM_USERNAME=dubu\n${owner ? `NODAK_MM_OWNER_ID=${owner}\n` : ''}`);
   const cfg = () => JSON.parse(fs.readFileSync(file, 'utf8'));
   return {
-    cfg, account: () => cfg().channels?.mattermost?.accounts?.[ACCT], hello: () => greetings[`Bearer ${token}`] ?? [],
+    home, cfg, account: () => cfg().channels?.mattermost?.accounts?.[ACCT], hello: () => greetings[`Bearer ${token}`] ?? [],
     run: (script, extra = [], mode = '') => new Promise((ok) => {
       const c = spawn(process.execPath, [path.join(MM, script), '--env', path.join(home, 'mm-test'), '--agent', 'dubu', ...extra], { cwd: home, env: {
         PATH: `${path.join(HERE, 'fake-bin')}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, FAKE_OC: home, FAKE_OC_MODE: mode,
@@ -48,6 +48,30 @@ function bot(config = {}, { owner = OWNER } = {}) {
   };
 }
 const door = (a) => Object.fromEntries(Object.keys(LOCKED).filter((k) => a?.[k] !== undefined).map((k) => [k, a[k]]));
+/** 같은 봇이 다른 이름으로도 붙어 있는 설정들. [이름, 멈춰야 하는 계정, open() 에 더할 것] */
+const TOKEN = 'SECRET-TWIN', twin = (more = {}) => ({ baseUrl: url, botToken: TOKEN, groupPolicy: 'open', ...more });
+const bind = (accountId, agentId = 'dubu', more = {}) => ({ type: 'route', agentId, match: { channel: 'mattermost', accountId, ...more } });
+const only = { agents: { entries: { dubu: {} } } }, two = { agents: { entries: { dubu: { default: true }, other: {} } } }, fleet = { agents: { ownership: 'explicit', entries: { dubu: {}, other: {} } } };
+const TWINS = [
+  ['주소 끝이 /', 'old', { accounts: { old: twin({ baseUrl: `${url}/` }) }, bindings: [bind('old')], ...fleet }],
+  ['주소 끝이 /api/v4, 대문자', 'old', { accounts: { old: twin({ baseUrl: `${url.toUpperCase()}/API/V4/` }) }, bindings: [bind('OLD', 'Dubu')], ...fleet }],
+  ['묶임이 없고 에이전트가 하나', 'old', { accounts: { old: twin() }, ...only }],
+  ['묶임이 없고 기본 에이전트', 'old', { accounts: { old: twin() }, ...two }],
+  ['모든 계정을 묶음', 'old', { accounts: { old: twin() }, bindings: [bind('*')], ...fleet }],
+  ['한 채널만 묶음', 'old', { accounts: { old: twin() }, bindings: [bind('old', 'dubu', { peer: { kind: 'channel', id: 'c' } }), bind('old', 'other')], ...fleet }],
+  ['내 계정인데 한 채널은 다른 에이전트가 씀', 'old', { accounts: { old: twin() }, bindings: [bind('old'), bind('*', 'other', { peer: { kind: 'channel', id: 'c' } })], ...fleet }],
+  ['계정 칸 없이 바로 적은 옛 설정', 'default', { top: twin(), bindings: [bind(undefined)], ...fleet }],
+  ['바로 적은 주소·토큰을 물려받는 계정', 'old', { top: { baseUrl: url, botToken: TOKEN }, accounts: { old: { groupPolicy: 'open' }, default: { enabled: false } }, bindings: [bind('old')], ...fleet }],
+];
+const CLEAR = [
+  ['다른 서버', { accounts: { old: twin({ baseUrl: 'https://other.example' }) }, bindings: [bind('old')], ...only }],
+  ['다른 에이전트', { accounts: { old: twin() }, bindings: [bind('old', 'other')], ...two }],
+  ['내 묶임이 앞의 다른 에이전트 묶임에 밀림', { accounts: { old: twin() }, bindings: [bind('old', 'other', { peer: { kind: 'channel', id: 'c' } }), bind('*', 'dubu', { peer: { kind: 'channel', id: 'c' } }), bind('old', 'other')], ...fleet }],
+  ['묶임이 없는데 기본은 다른 에이전트', { accounts: { old: twin() }, agents: { entries: { dubu: {}, other: { default: true } } } }],
+  ['꺼 둔 계정', { accounts: { old: twin({ enabled: false }) }, bindings: [bind('old')], ...only }],
+  ['바로 적은 주소만 있고 토큰은 없음', { top: { baseUrl: url }, bindings: [bind(undefined)], ...only }],
+  ['바로 적은 옛 설정을 default 로 꺼 둠', { top: twin(), accounts: { default: { enabled: false } }, ...only }],
+];
 /** 1.78.4 까지의 connect.mjs 가 만들던 계정 + 이웃이 직접 바꾼 칸들 */
 const open = (more = {}) => ({
   messages: { groupChat: { mentionPatterns: ['두부야'] } }, plugins: { allow: ['mattermost', 'other'], entries: { other: { enabled: true, config: { a: 1 } } } },
@@ -78,6 +102,19 @@ describe('새로 붙이기 (connect.mjs)', { concurrency: 4 }, () => {
   });
 });
 
+const mix = ({ accounts = {}, top = {}, bindings = [], agents }) => { const c = open({ botToken: 'T' }); Object.assign(c.channels.mattermost, top); Object.assign(c.channels.mattermost.accounts, accounts); return { ...c, agents, bindings: [bind(ACCT), ...bindings] }; };
+for (const script of ['guard.mjs', 'connect.mjs']) describe(`같은 봇이 다른 이름으로도 붙어 있을 때 (${script})`, { concurrency: 4 }, () => {
+  for (const [name, account, more] of TWINS) test(`${name}: 아무것도 바꾸기 전에 멈추고 이름을 알린다`, async () => {
+    const b = bot(mix(more)), was = fs.readdirSync(b.home).sort(), cfg = b.cfg(), r = await b.run(script);
+    assert.equal(r.ok, false, r.o); assert.deepEqual(r.accounts, [account], r.o); assert.match(r.error, new RegExp(account));
+    assert.deepEqual(b.cfg(), cfg); assert.deepEqual(fs.readdirSync(b.home).sort(), was); assert.ok(!r.o.includes(TOKEN)); assert.equal(b.hello().length, 0);
+  });
+  for (const [name, more] of CLEAR) test(`${name}: 멈추지 않고 그 계정은 그대로 둔다`, async () => {
+    const b = bot(mix(more)), was = b.cfg().channels.mattermost, r = await b.run(script);
+    assert.equal(r.ok, true, r.o); const now = b.cfg().channels.mattermost; now.accounts[ACCT] = was.accounts[ACCT]; assert.deepEqual(now, was);
+  });
+  test('설정을 못 읽으면 없다고 보지 않고 멈춘다', async () => { const b = bot(mix(only)), was = b.cfg(), r = await b.run(script, [], 'unreadable'); assert.equal(r.ok, false, r.o); assert.deepEqual(b.cfg(), was); });
+});
 describe('이미 붙은 봇 (guard.mjs)', { concurrency: 4 }, () => {
   test('켜면 문과 플러그인 칸만 바뀌고, 끄면 처음으로 돌아간다', async () => {
     const b = bot(open()), was = b.cfg(), on = await b.run('guard.mjs');
@@ -104,7 +141,7 @@ describe('이미 붙은 봇 (guard.mjs)', { concurrency: 4 }, () => {
     const off = await b.run('guard.mjs', ['--off'], 'deferred'); assert.equal(off.ok, true, off.o); assert.deepEqual(b.cfg().channels, was.channels);
   });
   test('옛 계정 이름을 새 이름으로 옮겨도 처음으로 되돌릴 수 있다', async () => {
-    const c = open(), all = c.channels.mattermost.accounts; all['mm-dubu'] = all[ACCT]; delete all[ACCT];
+    const c = open({ botToken: 'T' }), all = c.channels.mattermost.accounts; all['mm-dubu'] = all[ACCT]; delete all[ACCT];
     c.bindings = [{ type: 'route', agentId: 'dubu', match: { channel: 'mattermost', accountId: 'mm-dubu' } }];
     const b = bot(c); assert.equal((await b.run('guard.mjs', ['--account', 'mm-dubu'])).ok, true);
     const r = await b.run('connect.mjs'); assert.equal(r.ok, true, r.o); assert.deepEqual(door(b.account()), LOCKED);

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { agentsOf, otherAccounts } from './openclaw-guest/index.mjs';
 
 export const PLUGIN = 'nodak-mm-guest';
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'openclaw-guest');
@@ -21,6 +22,24 @@ export const othersIn = (account, ownerId) => [...new Set([...(account?.allowFro
 
 /** 되돌릴 때 쓸 원래 값 (없던 칸은 빠진다) */
 export const doorOf = (account) => Object.fromEntries(Object.keys(lockFor('')).filter((k) => account?.[k] !== undefined).map((k) => [k, account[k]]));
+
+/** 설정 한 칸. 안 적힌 칸은 undefined, 못 읽으면 멈춘다 — 못 읽은 걸 「없음」으로 보면 열린 계정을 놓친다 */
+export function readConfig(oc, key) {
+  try { return JSON.parse(oc(['config', 'get', key, '--json'])); }
+  catch (e) { if (/Config path (is valid but unset|not found)/i.test(`${e.stdout ?? ''}${e.stderr ?? ''}`)) return undefined; throw e; }
+}
+
+/** 이 봇이 같은 서버에 다른 이름으로도 붙어 있으면 그 이름과 양육자가 할 일. 없으면 null. 우리가 끄거나 지우지 않는다 */
+export function twins(oc, opts) {
+  let config, accounts;
+  try {
+    config = { channels: { mattermost: readConfig(oc, 'channels.mattermost') }, bindings: readConfig(oc, 'bindings'), agents: readConfig(oc, 'agents') };
+    accounts = otherAccounts(config, opts);
+  }
+  catch { return { error: '오픈클로 설정을 못 읽어서 아무것도 안 바꿨어. openclaw config validate 로 확인하고 다시 해 줘.' }; }
+  return accounts.length ? { error: twinError(accounts), accounts, shared: accounts.filter((a) => agentsOf(config, a).size > 1) } : null;
+}
+export const twinError = (accounts) => `이 봇이 같은 매터모스트에 다른 계정 이름으로도 붙어 있어: ${accounts.join(', ')}. 그쪽이 열려 있으면 이웃도 도구를 쓸 수 있어서 이웃 보호가 켜졌다고 할 수 없어. 양육자에게 보여 주고 references/mattermost-guard.md 의 「다른 이름으로도 붙어 있을 때」대로 해 줘.`;
 
 /** 플러그인을 이 스킬에 든 판으로 깐다 */
 export function installGuest(oc, log) {
