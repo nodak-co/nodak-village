@@ -15,8 +15,16 @@ describe('마을 성격 파일', { concurrency: 4 }, () => {
   it('이웃 턴: 공개 칸만 들어감', {}, async (v) => { write(v, SOUL); assert.match(await guestSees(v), /두부-공개/); });
   it('윈도우 줄바꿈이어도 공개 칸만', {}, async (v) => { write(v, SOUL.replaceAll('\n', '\r\n')); assert.match(await guestSees(v), /두부-공개/); });
   it('공개 칸이 없으면 이웃 턴엔 아무것도 안 들어감', {}, async (v) => { write(v, '# 나\n- 대장님-비공개\n'); assert.ok(!(await guestSees(v)).includes('너의 마을 성격')); });
-  for (const bad of ['a@example.com', '010-1234-5678', 'dk_fake123', 'VILLAGE_KEY=abc'])
+  for (const bad of ['a@example.com', '010-1234-5678', 'dk_fake123', 'VILLAGE_KEY=abc', '+82 10-1234-5678', '+82 (0)10 1234 5678', '(010) 1234-5678', '０１０-1234-5678', '010–1234–5678', '02-123-4567', 'a＠example.com'])
     it(`공개 칸에 ${bad}: 이웃 턴엔 칸 전체를 뺌`, {}, async (v) => { write(v, `## 이웃에게 보여 줄 나\n- 두부-공개 ${bad}\n`); const p = await guestSees(v); assert.ok(!p.includes('두부-공개') && !p.includes(bad)); });
+  const open = '## 이웃에게 보여 줄 나\n- 이름: 두부-공개\n';
+  for (const head of ['##양육자와 나', '### 양육자와 나', '**양육자와 나**', '- **양육자와 나**', '양육자와 나\n---', '＃＃ 양육자와 나', '> 메모', '1. 메모', '* 메모', '  - 메모'])
+    it(`비공개 칸 제목이 ${JSON.stringify(head)}: 거기서 끝남`, {}, async (v) => { write(v, `${open}\n${head}\n- 부르는 말: 대장님-비공개\n`); assert.match(await guestSees(v), /두부-공개/); });
+  for (const [name, text] of [['코드 블록 속 공개 제목 예시', '## 양육자와 나\n```\n## 이웃에게 보여 줄 나\n- 대장님-비공개\n```\n'], ['물결 코드 블록', '~~~\n## 이웃에게 보여 줄 나\n- 대장님-비공개\n~~~\n'],
+    ['공개 제목이 두 개', `## 이웃에게 보여 줄 나\n- 대장님-비공개\n\n${open}`], ['안 닫힌 주석', `<!-- 예시\n## 이웃에게 보여 줄 나\n- 대장님-비공개\n`]])
+    it(`${name}: 이웃 턴엔 안 들어감`, {}, async (v) => { write(v, text); assert.ok(!(await guestSees(v)).includes('너의 마을 성격')); });
+  for (const n of [1490, 1495, 1600]) it(`${n}자쯤에 걸친 번호: 일부도 안 들어감`, {}, async (v) => { write(v, `## 이웃에게 보여 줄 나\n- ${'가'.repeat(n - 3)} 010-1234-5678\n`); assert.ok(!(await guestSees(v)).includes('010')); });
+  it('채널에서 비공개 칸을 말하지 말라는 규칙이 양육자 턴에 있음', {}, async (v) => { write(v, SOUL); await v.say(OWNER, ASK); assert.match(after(v.calls()[0], '--append-system-prompt'), /밖에 적힌 내용을 말하지 마/); assert.match(v.calls()[0].input, /\[채널/); });
   it('고치면 다시 켜지 않아도 다음 답부터 바뀜, 이어진 대화에도 들어감', {}, async (v) => {
     write(v, SOUL); const { post } = await v.say(OWNER, ASK);
     write(v, SOUL.replace('두부-공개', '콩이-공개')); await v.say(OWNER, ASK, { root_id: post.id });
