@@ -74,7 +74,7 @@ if (args.service) {
     execFileSync('systemctl', ['--user', 'enable', '--now', `${label}.service`]);
     finish({ ok: true, service: 'systemd', label, unit, log: logFile, stop: `systemctl --user disable --now ${label}.service` });
   }
-  finish({ ok: false, error: '윈도우는 references/mattermost-more.md 「그 밖의 봇 붙이기」의 작업 스케줄러 줄로 등록해 줘' });
+  finish({ ok: false, error: '윈도우는 references/mattermost-cli.md 3의 작업 스케줄러 줄로 등록해 줘' });
 }
 
 // ── 매터모스트 ──
