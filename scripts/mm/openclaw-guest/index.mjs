@@ -79,14 +79,37 @@ export function agentsOf(config, account) {
   return new Set([...parts.values(), first ? norm(first.agentId) : defaultAgent(config)]);
 }
 
-/** account 말고 이 에이전트가 같은 서버에 붙어 있는 계정 이름들. 하나라도 있으면 account 만 잠가도 이웃이 그 계정으로 도구를 쓸 수 있다.
- *  accounts = 오픈클로가 읽은 계정들 [{ name, on, url }]. joiningUrl = 이제 붙이는 중이라 account 의 주소·묶임을 설정에서 읽지 않고 이 주소와 agent 로 본다 */
-export function otherAccounts(config, accounts, { account, agent, joiningUrl }) {
-  const url = joiningUrl ?? accounts.find((a) => a.name === account)?.url;
-  if (!url) throw new Error(`${account} 계정의 주소를 모른다`);
-  const agents = new Set([...(agent ? [norm(agent)] : []), ...(joiningUrl ? [] : agentsOf(config, account))]);
-  return accounts.filter((a) => a.name !== account && a.on && serverOf(a.url) === serverOf(url)
-    && [...agentsOf(config, a.name)].some((id) => id && agents.has(id))).map((a) => a.name);
+/** account 만 잠가도 이웃이 도구를 쓸 수 있는 다른 계정들. others = 같은 봇이거나(에이전트가 달라도 그 에이전트가 깬다) 같은 서버의 같은 에이전트, unknown = 이 봇인지 확인하지 못한 계정(같은 서버에 있는데 누구인지 모르거나, 내가 누구인지 모를 때).
+ *  accounts = 오픈클로가 읽은 계정들 [{ name, on, url, bot: 그 토큰의 사용자 ID. 모르면 없음 }]. 사용자 ID 는 서버마다 새로 만들어져서, 같으면 주소가 달라 보여도 같은 봇이다.
+ *  joining = 이제 붙이는 중이라 account 의 주소·봇·묶임을 설정에서 읽지 않고 { url, bot } 과 agent 로 본다 */
+export function otherAccounts(config, accounts, { account, agent, joining }) {
+  const me = joining ?? accounts.find((a) => a.name === account);
+  if (!me?.url) throw new Error(`${account} 계정의 주소를 모른다`);
+  const agents = new Set([...(agent ? [norm(agent)] : []), ...(joining ? [] : agentsOf(config, account))]);
+  const found = { sameAgent: [], others: [], unknown: [] };
+  for (const a of accounts) {
+    if (a.name === account || !a.on) continue;
+    const here = serverOf(a.url) === serverOf(me.url), known = Boolean(me.bot && a.bot);
+    const sameAgent = here && [...agentsOf(config, a.name)].some((id) => id && agents.has(id));
+    if (sameAgent) found.sameAgent.push(a.name);
+    if (sameAgent || (known && a.bot === me.bot)) found.others.push(a.name);
+    else if (!me.bot || (here && !a.bot)) found.unknown.push(a.name); // 내가 누구인지 모르면 주소가 달라도 가릴 수 없다
+  }
+  return found;
+}
+
+/** 토큰이 누구 것인지 서버에 묻는다. 같은 봇도 토큰을 여러 개 가질 수 있어서 토큰끼리 비교하면 놓친다. 토큰의 주인은 안 바뀌니 알아낸 것만 기억한다 */
+export function makeWhois() {
+  const known = new Map();
+  return async ({ url: raw, token }) => {
+    const url = raw.trim().replace(/\/+$/, '').replace(/\/api\/v4$/i, ''), key = JSON.stringify([url, token]);
+    if (!known.has(key)) try {
+      const r = await fetch(`${url}/api/v4/users/me`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5e3) });
+      const id = r.ok ? (await r.json())?.id : undefined;
+      if (id) known.set(key, id);
+    } catch {}
+    return known.get(key);
+  };
 }
 
 export function makeLimiter() {
@@ -119,7 +142,7 @@ const oneLane = ({ agents, models }) => JSON.stringify({ agents, models }).inclu
 export function listen({ accountId, accounts, currentConfig, complete, route, log, signal }) {
   const take = makeLimiter();
   const lanes = new Map(); // 같은 스레드의 이웃 글은 차례로
-  const queue = [];
+  const queue = [], whois = makeWhois();
   const state = { listening: false, closed: false };
   let busy = 0, me = null, ws = null, retry = null, wait = 2000, warned = false;
 
@@ -252,10 +275,15 @@ export function listen({ accountId, accounts, currentConfig, complete, route, lo
   }
   signal.addEventListener('abort', () => { clearTimeout(retry); ws?.close(); });
   connect();
-  return { status: () => {
-    const { closed } = door();
-    try { const others = otherAccounts(currentConfig(), accounts(currentConfig()), { account: accountId }); return { ...state, closed: closed && others.length === 0, others }; }
-    catch (e) { return { ...state, closed: false, others: [], error: e.message }; } // 한 계정을 못 읽어도 다른 계정 상태는 알려 준다
+  return { status: async () => {
+    try {
+      const look = () => { const cfg = currentConfig(), list = accounts(cfg); return { cfg, list, key: JSON.stringify([list, cfg.bindings, cfg.agents]) }; };
+      const now = look(), all = await Promise.all(now.list.map(async (a) => (a.on ? { ...a, bot: await whois(a) } : a)));
+      if (look().key !== now.key) throw new Error('묻는 사이에 설정이 바뀌었다. 다시 물어봐 줘');
+      const { others, unknown } = otherAccounts(now.cfg, all, { account: accountId });
+      return { ...state, closed: door().closed && others.length + unknown.length === 0, others, unknown };
+    }
+    catch (e) { return { ...state, closed: false, others: [], unknown: [], error: e.message }; } // 한 계정을 못 읽어도 다른 계정 상태는 알려 준다
   } };
 }
 
@@ -280,6 +308,6 @@ export default {
         })]));
       },
     });
-    api.registerGatewayMethod(`${ID}.status`, ({ respond }) => respond(true, Object.fromEntries(Object.entries(running).map(([k, l]) => [k, l.status()]))), { scope: 'operator.read' });
+    api.registerGatewayMethod(`${ID}.status`, async ({ respond }) => respond(true, Object.fromEntries(await Promise.all(Object.entries(running).map(async ([k, l]) => [k, await l.status()])))), { scope: 'operator.read' });
   },
 };

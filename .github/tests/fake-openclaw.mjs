@@ -6,7 +6,7 @@ export const createAccountListHelpers = (channel, { hasImplicitDefaultAccount })
   listAccountIds: (cfg) => { const names = Object.keys(cfg.channels?.[channel]?.accounts ?? {}); if (!names.length || (hasImplicitDefaultAccount(cfg) && !names.includes('default'))) names.push('default'); return names; },
   resolveAccountConfig: (cfg, id) => { const { accounts = {}, defaultAccount, ...base } = cfg.channels?.[channel] ?? {}; return { ...base, ...(accounts[id] ?? Object.entries(accounts).find(([k]) => k.trim().toLowerCase() === id)?.[1]) }; },
 });
-/** channels status --probe --json 의 계정 줄들. 토큰: OTHER = 다른 봇, DEAD = 못 쓰는 토큰, STUCK = 서버에 못 닿음 */
+/** channels status --probe --json 의 계정 줄들. 토큰: OTHER = 다른 봇(다른 서버도 다른 사용자), DEAD = 못 쓰는 토큰, STUCK = 서버에 못 닿음 */
 export function statusRows(cfg, env) {
   const mm = cfg.channels?.mattermost ?? {}, has = () => Boolean(mm.baseUrl && (mm.botToken || env.MATTERMOST_BOT_TOKEN));
   const { listAccountIds, resolveAccountConfig } = createAccountListHelpers('mattermost', { hasImplicitDefaultAccount: has });
@@ -14,7 +14,7 @@ export function statusRows(cfg, env) {
     const accountId = normalizeAccountId(name), a = resolveAccountConfig(cfg, accountId), byEnv = accountId === 'default' ? env : {};
     const token = a.botToken ?? byEnv.MATTERMOST_BOT_TOKEN, baseUrl = (a.baseUrl ?? byEnv.MATTERMOST_URL)?.replace(/\/+$/, '').replace(/\/api\/v4$/i, '');
     if (mm.enabled === false || a.enabled === false) return { accountId, enabled: false };
-    const probe = token === 'DEAD' ? { ok: false, status: 401, error: 'Unauthorized' } : token === 'STUCK' ? { ok: false, error: 'timeout' } : { ok: true, status: 200, bot: token === 'OTHER' ? { id: 'other', username: 'other' } : { id: 'me', username: 'dubu' } };
+    const probe = token === 'DEAD' ? { ok: false, status: 401, error: 'Unauthorized' } : token === 'STUCK' ? { ok: false, error: 'timeout' } : { ok: true, status: 200, bot: token === 'OTHER' || /other\.example/.test(baseUrl) ? { id: 'other', username: 'other' } : { id: 'me', username: 'dubu' } };
     return { accountId, enabled: true, configured: Boolean(token && baseUrl), baseUrl, ...(token && baseUrl ? { probe } : {}) };
   });
 }

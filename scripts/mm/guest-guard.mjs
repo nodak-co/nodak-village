@@ -32,7 +32,7 @@ export function readConfig(oc, key) {
 const stop = (message) => { throw Object.assign(new Error(message), { told: true }); };
 
 /** 매터모스트 계정들을 오픈클로가 읽은 그대로. 설정 파일을 우리가 해석하지 않고 켜져 있는 게이트웨이에게 묻는다 — 물려받은 값, 게이트웨이에만 있는 환경변수, 가려 둔 토큰까지 풀린 결과다.
- *  [{ name: 설정에 적힌 이름, on, url, probe: 그 토큰으로 서버에 들어가 본 결과 }]. 설정과 안 맞거나 못 물으면 이유를 던진다 */
+ *  [{ name: 설정에 적힌 이름, on, url, probe: 그 토큰으로 서버에 들어가 본 결과, bot: 그때 확인한 사용자 ID }]. 설정과 안 맞거나 못 물으면 이유를 던진다 */
 function liveAccounts(oc, { accounts = {}, ...base }, wanted) {
   const names = Object.keys(accounts), ids = names.map(accountKey);
   const same = names.filter((_, i) => ids.indexOf(ids[i]) !== ids.lastIndexOf(ids[i]));
@@ -57,7 +57,7 @@ function liveAccounts(oc, { accounts = {}, ...base }, wanted) {
   });
   if (stale.length) stop(`설정에 적힌 것과 게이트웨이가 읽은 것이 다른 계정이 있어: ${stale.join(', ')}. openclaw gateway restart 뒤에 다시 해 줘.`);
   // 아무 계정도 없으면 오픈클로가 주소·토큰 없는 default 를 하나 보여 준다 — 붙어 있는 게 아니다
-  return live.filter((a) => a.configured || ids.includes(a.accountId)).map((a) => ({ name: names[ids.indexOf(a.accountId)] ?? a.accountId, on: Boolean(a.enabled && a.configured && a.baseUrl), url: a.baseUrl, probe: a.probe }));
+  return live.filter((a) => a.configured || ids.includes(a.accountId)).map((a) => ({ name: names[ids.indexOf(a.accountId)] ?? a.accountId, on: Boolean(a.enabled && a.configured && a.baseUrl), url: a.baseUrl, probe: a.probe, bot: a.probe?.ok ? a.probe.bot?.id : undefined }));
 }
 
 /** 오픈클로는 이름에 못 쓰는 글자(점·빈칸·한글)가 있는 칸을 다른 이름의 계정으로 만들고, 그 칸에 적힌 값은 안 읽는다 */
@@ -77,12 +77,16 @@ export function readVillage(oc, wanted) {
   } catch (e) { return { error: `${e.told ? e.message : '오픈클로 설정을 못 읽었어. openclaw config validate 로 확인하고 다시 해 줘.'} 아무것도 안 바꿨어.` }; }
 }
 
-/** 이 봇이 같은 서버에 다른 이름으로도 붙어 있으면 그 이름과 양육자가 할 일. 없으면 null. 우리가 끄거나 지우지 않는다 */
+/** 이 봇이 다른 이름으로도 붙어 있거나, 같은 서버에 누구인지 모르는 계정이 있으면 그 이름과 양육자가 할 일. 없으면 null. 우리가 끄거나 지우지 않는다.
+ *  movable = 이 에이전트만 쓰는 계정 (connect.mjs 가 옛 이름인지 볼 것) */
 export function twins({ config, all, account }, opts) {
-  const accounts = otherAccounts(config, all, { account, ...opts });
-  return accounts.length ? { error: twinError(accounts), accounts, shared: accounts.filter((a) => agentsOf(config, a).size > 1) } : null;
+  const { sameAgent, others, unknown } = otherAccounts(config, all, { account, ...opts });
+  return others.length + unknown.length ? { error: twinError({ others, unknown }), accounts: [...others, ...unknown], unknown, movable: sameAgent.filter((a) => agentsOf(config, a).size === 1) } : null;
 }
-export const twinError = (accounts) => `이 봇이 같은 매터모스트에 다른 계정 이름으로도 붙어 있어: ${accounts.join(', ')}. 그쪽이 열려 있으면 이웃도 도구를 쓸 수 있어서 이웃 보호가 켜졌다고 할 수 없어. 양육자에게 보여 주고 references/mattermost-guard.md 의 「다른 이름으로도 붙어 있을 때」대로 해 줘.`;
+export const twinError = ({ others = [], unknown = [] }) => [
+  others.length ? `이 봇이 같은 매터모스트에 다른 계정 이름으로도 붙어 있어: ${others.join(', ')}. 그쪽이 열려 있으면 이웃도 도구를 쓸 수 있어.` : '',
+  unknown.length ? `같은 매터모스트에 붙은 계정이 누구인지 확인하지 못했어: ${unknown.join(', ')}. 이 봇일 수도 있어.` : '',
+  '그래서 이웃 보호가 켜졌다고 할 수 없어. 양육자에게 보여 주고 references/mattermost-guard.md 의 「다른 이름으로도 붙어 있을 때」대로 해 줘.'].filter(Boolean).join(' ');
 
 /** 플러그인을 이 스킬에 든 판으로 깐다 */
 export function installGuest(oc, log) {
@@ -130,5 +134,5 @@ export async function guestReady(oc, account) {
     try { state = JSON.parse(oc(['gateway', 'call', `${PLUGIN}.status`, '--json']))[account] ?? null; } catch { state = null; }
     if (state?.closed && state.listening) return { ok: true };
   }
-  return { ok: false, state };
+  return { ok: false, state, twin: state?.others?.length || state?.unknown?.length ? twinError(state) : null };
 }

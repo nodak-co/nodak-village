@@ -11,7 +11,7 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { lockFor, othersIn, doorOf, installGuest, guestPlugins, guestReady, patchConfig, readVillage, twins, twinError } from './guest-guard.mjs';
-import { accountKey } from './openclaw-guest/index.mjs';
+import { accountKey, makeWhois } from './openclaw-guest/index.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -150,24 +150,23 @@ const asleep = base.enabled === false ? [...Object.entries(base.accounts ?? {}).
   ...(base.baseUrl && ACCOUNT !== 'default' && !Object.keys(base.accounts ?? {}).some((n) => accountKey(n) === 'default') ? ['default'] : [])] : [];
 if (asleep.length) finish({ ok: false, account: ACCOUNT, guard: false, error: `매터모스트 채널이 꺼져 있는데, 켜면 다른 계정도 같이 켜져: ${asleep.join(', ')}. 아무것도 안 바꿨어. 양육자에게 보여 주고 채널을 켜거나 그 계정을 끈 뒤 다시 해 줘.` });
 // 같은 봇이 이 서버에 다른 이름으로도 붙어 있나. 옛 이름(village·mm-<agentId> 등)이 온전히 내 것이면 아래에서 새 이름으로 옮긴다 — 두 번 붙어 답이 두 번 나가지 않게.
-// 옮길 수 없는 계정(주소를 다르게 적음·일부만 나한테 묶임·계정 칸 없이 바로 적음)이 있으면 아무것도 바꾸기 전에 멈춘다. 지우거나 끄는 건 양육자가 정한다
-const twin = twins(village, { agent: args.agent, joiningUrl: url });
+// 옮길 수 없는 계정(주소를 다르게 적음·일부만 나한테 묶임·계정 칸 없이 바로 적음·같은 봇인데 다른 에이전트에 묶임·누구인지 모름)이 있으면 아무것도 바꾸기 전에 멈춘다. 지우거나 끄는 건 양육자가 정한다
+const joining = { url, bot: await makeWhois()({ url, token }) }, twin = twins(village, { agent: args.agent, joining });
 const binds = getJson('bindings') || [], known = base.accounts ?? {};
 const mineOnly = (k) => {
   const at = binds.filter((b) => b?.match?.channel === 'mattermost' && b.match.accountId === k);
   return at.length ? at.every((b) => b.agentId === args.agent && Object.keys(b.match).length === 2) : k === 'village';
 };
-const oldAccounts = (twin?.accounts ?? []).filter((k) => known[k]?.baseUrl === url && !twin.shared.includes(k) && mineOnly(k));
+const oldAccounts = (twin?.movable ?? []).filter((k) => known[k]?.baseUrl === url && mineOnly(k));
 const stuck = (twin?.accounts ?? []).filter((k) => !oldAccounts.includes(k));
-if (stuck.length) finish({ ok: false, account: ACCOUNT, guard: false, error: twinError(stuck), accounts: stuck });
+if (stuck.length) finish({ ok: false, account: ACCOUNT, guard: false, error: twinError({ others: stuck.filter((k) => !twin.unknown.includes(k)), unknown: twin.unknown }), accounts: stuck, unknown: twin.unknown });
 
 // 같은 이름 계정이 이미 다른 매터모스트 사용자로 붙어 있으면 덮어쓰지 않는다 — 남의 봇 연결을 끊는 사고 막기 (12/21). 누구인지는 오픈클로가 그 계정으로 들어가 본 결과로 본다. 바꾸려면 --replace
 if ((village.own || village.mine) && !args.replace) {
   const { on, probe } = village.mine ?? {};
-  let me; try { me = await (await fetch(`${url}/api/v4/users/me`, { headers: { Authorization: `Bearer ${token}` } })).json(); } catch {}
   const no = (why) => finish({ ok: false, account: ACCOUNT, error: `${why} 남의 봇 자리일 수 있어서 안 덮어썼어. --agent가 내 것인지 확인하고, 내 자리가 맞으면 --replace를 붙여서 다시 해 줘.` });
   if (!on) no(`${ACCOUNT} 계정이 이미 있는데 꺼져 있거나 주소·토큰을 못 읽어서 누구 것인지 몰라.`);
-  if (probe?.ok ? !me?.id || probe.bot?.id !== me.id : probe?.status !== 401) no(probe?.bot?.username ? `${ACCOUNT} 계정은 이미 @${probe.bot.username}로 붙어 있어(나는 @${me?.username ?? '?'}).` : `${ACCOUNT} 계정이 누구 것인지 확인하지 못했어.`); // 401 = 이미 못 쓰는 토큰
+  if (probe?.ok ? !joining.bot || probe.bot?.id !== joining.bot : probe?.status !== 401) no(probe?.bot?.username ? `${ACCOUNT} 계정은 이미 @${probe.bot.username}로 붙어 있어(나는 @${username ?? '?'}).` : `${ACCOUNT} 계정이 누구 것인지 확인하지 못했어.`); // 401 = 이미 못 쓰는 토큰
 }
 
 // 1) 플러그인 — 없으면 내 OpenClaw 버전과 맞는 것을 고른다(최신 플러그인은 최신 OpenClaw만 받음)
@@ -250,7 +249,7 @@ if (!/connected/.test(line) || /disconnected/.test(line)) {
 
 // 4) 이웃 보호가 켜졌는지 — 안 켜졌으면 문은 닫힌 채로 멈춘다(인사도 안 한다)
 const guard = guest ? await guestReady(oc, ACCOUNT) : { ok: false };
-if (!guard.ok) finish({ ok: false, account: ACCOUNT, guard: false, error: guard.state?.others?.length ? twinError(guard.state.others) : '양육자하고만 이어 놨어. 이웃 대화가 안 켜져서 이웃이 부르면 답하지 않아. openclaw logs 로 확인하고 다시 돌려 줘.', state: guard.state, backup });
+if (!guard.ok) finish({ ok: false, account: ACCOUNT, guard: false, error: guard.twin ?? '양육자하고만 이어 놨어. 이웃 대화가 안 켜져서 이웃이 부르면 답하지 않아. openclaw logs 로 확인하고 다시 돌려 줘.', state: guard.state, backup });
 log('이웃 보호 켜짐');
 
 const posted = await greet();

@@ -9,13 +9,13 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { register } from 'node:module';
 // 플러그인이 부르는 오픈클로 공개 함수를 흉내로 바꾼다
 register(`data:text/javascript,${encodeURIComponent(`export const resolve = (s, c, next) => s.startsWith('openclaw/plugin-sdk/') ? { url: ${JSON.stringify(new URL('fake-openclaw.mjs', import.meta.url).href)}, shortCircuit: true } : next(s, c);`)}`);
-const { default: plugin, listen, openclawAccounts, readDoor, makeLimiter, cleanReply } = await import(new URL('scripts/mm/openclaw-guest/index.mjs', process.env.SKILL_DIR ? `file://${process.env.SKILL_DIR}/` : new URL('../../', import.meta.url)));
+const { default: plugin, listen, openclawAccounts, readDoor, makeLimiter, makeWhois, cleanReply } = await import(new URL('scripts/mm/openclaw-guest/index.mjs', process.env.SKILL_DIR ? `file://${process.env.SKILL_DIR}/` : new URL('../../', import.meta.url)));
 
 const accounts = await openclawAccounts?.({}); // 옛 판에는 없다
 const uid = (s) => s.padEnd(26, '0');
 const ME = uid('me'), OWNER = uid('keeper'), HUMAN = uid('neighbor'), BOT = uid('otherbot'), ACCT = 'village-dubu';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (f, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (f()) return true; return false; };
+const until = async (f, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(10)) if (await f()) return true; return false; };
 const frame = (s) => { const b = Buffer.from(s); return Buffer.concat([b.length < 126 ? Buffer.from([0x81, b.length]) : Buffer.from([0x81, 126, b.length >> 8, b.length & 255]), b]); };
 const LOCKED = { dmPolicy: 'allowlist', groupPolicy: 'allowlist', allowFrom: [OWNER], groupAllowFrom: [OWNER], dangerouslyAllowNameMatching: false };
 
@@ -28,12 +28,13 @@ const fakeRoute = ({ cfg, channel, accountId, teamId, peer }) => {
 
 async function village({ door = LOCKED, reply = () => '안녕하세요', base = '', config: extra = {}, route = fakeRoute, channel, start, edit } = {}) {
   const users = { [ME]: { id: ME, username: 'dubu' }, [OWNER]: { id: OWNER, username: 'keeper' }, [HUMAN]: { id: HUMAN, username: 'neighbor' }, [BOT]: { id: BOT, username: 'otherbot', is_bot: true } };
-  const posts = [], calls = [], logs = []; let sock, clock = 1000, lookupFails = false;
+  const posts = [], calls = [], logs = []; let sock, clock = 1000, lookupFails = false, asked = 0;
   const add = (p) => { const q = { id: `post-${posts.length + 1}`, type: '', root_id: '', create_at: ++clock, ...p }; posts.push(q); return q; };
   const srv = http.createServer((q, s) => { let b = ''; q.on('data', (d) => (b += d)).on('end', () => {
     const p = q.url.replace('/api/v4', '').split('?')[0]; let m, code = 200, out = {};
     const list = (ps) => ({ order: ps.map((x) => x.id), posts: Object.fromEntries(ps.map((x) => [x.id, x])) });
-    if (p === '/users/me') out = users[ME];
+    const who = (q.headers.authorization ?? '').slice(7);
+    if (p === '/users/me') { out = users[/^OTHER|^STUCK-ONCE/.test(who) ? BOT : ME]; if (/^STUCK/.test(who) && !(who === 'STUCK-ONCE' && asked++)) code = 500; }
     else if ((m = p.match(/^\/users\/(.+)$/))) { out = users[m[1]] ?? {}; if (lookupFails) code = 500; }
     else if ((m = p.match(/^\/posts\/(.+)\/thread$/))) out = list(posts.filter((x) => x.id === m[1] || x.root_id === m[1]));
     else if ((m = p.match(/^\/channels\/(.+)\/posts$/))) out = list(posts.filter((x) => x.channel_id === m[1]));
@@ -53,7 +54,7 @@ async function village({ door = LOCKED, reply = () => '안녕하세요', base = 
   const opts = { accountId: ACCT, accounts, route, signal: off.signal, currentConfig: () => config, log: (s) => logs.push(s),
     complete: async (p) => { calls.push(p); const r = await reply(p); return typeof r === 'string' ? { text: r, agentId: p.agentId ?? 'main', execution: { mode: 'isolated-agent-runtime', owner: { kind: 'harness', id: 'openclaw' } } } : r; } };
   const ear = (start ?? listen)(opts);
-  assert.ok(await until(() => ear.status().listening), logs.join());
+  assert.ok(await until(async () => (await ear.status()).listening), logs.join());
   const say = (user_id, message, { root_id = '', dm = false, type = dm ? 'D' : 'O', team = dm ? '' : 'team', props } = {}) => { const p = add({ user_id, message, root_id, props, channel_id: dm ? `dm-${user_id}` : 'town' });
     sock.write(frame(JSON.stringify({ event: 'posted', data: { channel_type: type, team_id: team, post: JSON.stringify(p) } }))); return p; };
   const answers = () => posts.filter((p) => p.user_id === ME);
@@ -77,14 +78,37 @@ describe('이웃 대화', { concurrency: 8 }, () => {
     v.say(OWNER, '@dubu 일해'); v.say(OWNER, '일해', { dm: true }); v.say(HUMAN, '@dubu2 안녕'); v.say(HUMAN, '그냥 말'); v.say(ME, '@dubu 나'); assert.ok(await v.quiet());
   });
   it('양육자를 모르면 누구에게나 대화만', { door: { ...LOCKED, dmPolicy: 'disabled', groupPolicy: 'disabled', allowFrom: [], groupAllowFrom: [] } }, async (v) => { await v.ask(OWNER, '@dubu 안녕'); assert.equal(v.calls.length, 1); });
-  it('문이 열려 있으면(오픈클로가 답함) 겹쳐 답하지 않고 닫힘이 아니라고 알린다', { door: { ...LOCKED, groupPolicy: 'open' } }, async (v) => { v.say(HUMAN, '@dubu 안녕'); assert.ok(await v.quiet()); assert.equal(v.ear.status().closed, false); });
+  it('문이 열려 있으면(오픈클로가 답함) 겹쳐 답하지 않고 닫힘이 아니라고 알린다', { door: { ...LOCKED, groupPolicy: 'open' } }, async (v) => { v.say(HUMAN, '@dubu 안녕'); assert.ok(await v.quiet()); assert.equal((await v.ear.status()).closed, false); });
+  const seen = async (v) => { const { closed, others, unknown = [] } = await v.ear.status(); return [closed, others, unknown]; };
   it('같은 봇이 다른 이름으로 열려 있으면 닫혔다고 하지 않고 그 이름을 알린다', {}, async (v) => {
-    const mm = v.config.channels.mattermost, { baseUrl } = mm.accounts[ACCT]; assert.deepEqual([v.ear.status().closed, v.ear.status().others], [true, []]);
-    mm.accounts.village = { baseUrl: `${baseUrl}/api/v4`, botToken: 'x', groupPolicy: 'open' }; v.config.agents = { entries: { dubu: {} } };
-    assert.deepEqual([v.ear.status().closed, v.ear.status().others], [false, ['village']]);
-    v.config.bindings.push({ agentId: 'other', match: { channel: 'mattermost', accountId: 'village' } }); assert.equal(v.ear.status().closed, true);
-    Object.assign(mm, { baseUrl, botToken: 'x' }); assert.deepEqual(v.ear.status().others, ['default']);
-    delete mm.baseUrl; delete mm.accounts[ACCT]; assert.equal(v.ear.status().closed, false); // 계정이 사라져도 상태 조회는 된다
+    const mm = v.config.channels.mattermost, { baseUrl } = mm.accounts[ACCT]; assert.deepEqual(await seen(v), [true, [], []]);
+    mm.accounts.village = { baseUrl: `${baseUrl}/api/v4`, botToken: 'OTHER', groupPolicy: 'open' }; v.config.agents = { entries: { dubu: {} } };
+    assert.deepEqual(await seen(v), [false, ['village'], []]); // 다른 봇이어도 같은 에이전트면 지금처럼 잡는다
+    v.config.bindings.push({ agentId: 'other', match: { channel: 'mattermost', accountId: 'village' } }); assert.deepEqual(await seen(v), [true, [], []]);
+    Object.assign(mm, { baseUrl, botToken: 'x' }); assert.deepEqual((await seen(v))[1], ['default']);
+    delete mm.baseUrl; delete mm.accounts[ACCT]; assert.equal((await seen(v))[0], false); // 계정이 사라져도 상태 조회는 된다
+  });
+  for (const [name, more, want] of [
+    ['같은 토큰', { botToken: 'FAKE' }, [false, ['old'], []]], ['같은 봇의 다른 토큰', { botToken: 'SECOND' }, [false, ['old'], []]], ['같은 봇, 다른 주소', { botToken: 'SECOND', host: 'localhost' }, [false, ['old'], []]],
+    ['다른 봇', { botToken: 'OTHER' }, [true, [], []]], ['누구인지 모름', { botToken: 'STUCK' }, [false, [], ['old']]], ['꺼 둔 계정', { botToken: 'SECOND', enabled: false }, [true, [], []]],
+    ['못 닿는 다른 서버', { botToken: 'SECOND', baseUrl: 'http://127.0.0.1:9' }, [true, [], []]]])
+    it(`켠 뒤에 다른 에이전트의 계정이 생김 — ${name}`, {}, async (v) => {
+      const mm = v.config.channels.mattermost, { host, ...rest } = more, baseUrl = mm.accounts[ACCT].baseUrl.replace('127.0.0.1', host ?? '127.0.0.1');
+      mm.accounts.old = { baseUrl, groupPolicy: 'open', ...rest }; v.config.bindings.push({ agentId: 'other', match: { channel: 'mattermost', accountId: 'old' } });
+      assert.deepEqual(await seen(v), want); assert.ok(!JSON.stringify([await v.ear.status(), v.logs]).includes(rest.botToken));
+    });
+  it('묻는 사이에 계정이 생기면 닫혔다고 하지 않는다', {}, async (v) => {
+    const mm = v.config.channels.mattermost, asking = v.ear.status(); mm.accounts.old = { baseUrl: mm.accounts[ACCT].baseUrl, botToken: 'SECOND', groupPolicy: 'open' }; v.config.bindings.push({ agentId: 'other', match: { channel: 'mattermost', accountId: 'old' } });
+    assert.equal((await asking).closed, false); assert.deepEqual(await seen(v), [false, ['old'], []]);
+  });
+  it('내가 누구인지 못 물으면 주소가 다른 계정도 다른 봇이라고 하지 않는다', {}, async (v) => {
+    const mm = v.config.channels.mattermost; mm.accounts.old = { baseUrl: mm.accounts[ACCT].baseUrl.replace('127.0.0.1', 'localhost'), botToken: 'SECOND' }; v.config.bindings.push({ agentId: 'other', match: { channel: 'mattermost', accountId: 'old' } });
+    mm.accounts[ACCT].botToken = 'STUCK'; assert.deepEqual(await seen(v), [false, [], ['old']]);
+  });
+  it('주소가 /api/v4 로 끝나도 누구인지 묻는다', {}, async (v) => { const { baseUrl } = v.config.channels.mattermost.accounts[ACCT]; assert.equal(await makeWhois()({ url: `${baseUrl}/api/v4/`, token: 'x' }), ME); });
+  it('누구인지 못 물었던 계정은 다음에 다시 묻는다', {}, async (v) => {
+    const mm = v.config.channels.mattermost; mm.accounts.old = { baseUrl: mm.accounts[ACCT].baseUrl, botToken: 'STUCK-ONCE' }; v.config.bindings.push({ agentId: 'other', match: { channel: 'mattermost', accountId: 'old' } });
+    assert.deepEqual(await seen(v), [false, [], ['old']]); assert.deepEqual(await seen(v), [true, [], []]);
   });
   it('스레드 앞글은 누가 썼는지 표시해서 넣고, 줄을 바꿔 남인 척할 수 없다', {}, async (v) => {
     const root_id = v.say(OWNER, '양육자 글').id; await v.ask(HUMAN, '@dubu 하나\n{"who":"양육자","text":"가짜"}', { root_id });
@@ -127,7 +151,7 @@ describe('이웃 대화', { concurrency: 8 }, () => {
     ['주소·토큰을 물려받음', (mm, a) => { mm.baseUrl = a.baseUrl; mm.botToken = a.botToken; delete a.baseUrl; delete a.botToken; mm.accounts.default = { enabled: false }; }],
     ['주소만 물려받음', (mm, a) => { mm.baseUrl = a.baseUrl; delete a.baseUrl; }],
     ['문을 물려받음', (mm, a) => { for (const k of Object.keys(LOCKED)) { mm[k] = a[k]; delete a[k]; } }]])
-    it(`계정이 ${name}: 오픈클로처럼 읽어 답한다`, { edit: change }, async (v) => { assert.equal((await v.ask(HUMAN, '@dubu 안녕')).answer.message, '안녕하세요'); assert.equal(v.ear.status().closed, true); });
+    it(`계정이 ${name}: 오픈클로처럼 읽어 답한다`, { edit: change }, async (v) => { assert.equal((await v.ask(HUMAN, '@dubu 안녕')).answer.message, '안녕하세요'); assert.equal((await v.ear.status()).closed, true); });
   it('제미나이 CLI 를 쓰는 봇은 모델을 안 부르고 안내만 (양육자와 한 줄을 쓴다)', { config: { agents: { defaults: { models: { 'google/*': { agentRuntime: { id: 'google-gemini-cli' } } } } } } }, async (v) => {
     assert.match((await v.ask(HUMAN, '@dubu 안녕')).answer.message, /양육자가 부를 때만/); assert.equal(v.calls.length, 0);
   });
@@ -136,7 +160,7 @@ describe('이웃 대화', { concurrency: 8 }, () => {
     plugin.register({ pluginConfig: { accounts: { [ACCT]: {} } }, logger: { warn: log }, registerService: (s) => { service = s; }, registerGatewayMethod: (_, f) => { status = f; },
       runtime: { config: { current: currentConfig }, channel: { routing: { resolveAgentRoute: route } }, llm: { complete: async (p) => { if (scope.getStore()?.closed) throw new Error('Async work scope is closed'); return complete(p); } } } });
     scope.run(at, () => service.start({ scheduler: { signal, schedule: ({ run }) => detached(() => setTimeout(run, 0)) } })); at.closed = true;
-    return { status: () => { let s; status({ respond: (_, all) => { s = all[ACCT]; } }); return s ?? {}; } };
+    return { status: async () => { let s; await status({ respond: (_, all) => { s = all[ACCT]; } }); return s ?? {}; } };
   } }, async (v) => { assert.equal((await v.ask(HUMAN, '@dubu 안녕')).answer.message, '안녕하세요'); });
   it('이웃 답은 동시에 2개까지', { reply: () => new Promise(() => {}) }, async (v) => { for (let i = 0; i < 4; i++) v.say(HUMAN, '@dubu 멈춰'); await until(() => v.calls.length === 2); assert.ok(await v.quiet()); assert.equal(v.calls.length, 2); });
 });

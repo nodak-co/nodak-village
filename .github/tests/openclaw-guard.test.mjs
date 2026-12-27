@@ -62,15 +62,23 @@ const TWINS = [
   ['내 계정인데 한 채널은 다른 에이전트가 씀', 'old', { accounts: { old: twin() }, bindings: [bind('old'), bind('*', 'other', { peer: { kind: 'channel', id: 'c' } })], ...fleet }],
   ['계정 칸 없이 바로 적은 옛 설정', 'default', { top: twin(), bindings: [bind(undefined)], ...fleet }],
   ['바로 적은 주소·토큰을 물려받는 계정', 'old', { top: { baseUrl: url, botToken: TOKEN }, accounts: { old: { groupPolicy: 'open' }, default: { enabled: false } }, bindings: [bind('old')], ...fleet }],
+  ['같은 봇을 다른 에이전트에 묶음', 'old', { accounts: { old: twin() }, bindings: [bind('old', 'other')], ...fleet }],
+  ['같은 봇인데 토큰이 같고 다른 에이전트에 묶음', 'old', { accounts: { old: twin({ botToken: 'T' }) }, bindings: [bind('old', 'other')], ...fleet }],
+  ['같은 봇이 묶임 없이 다른 기본 에이전트로 감', 'village', { accounts: { village: twin() }, agents: { entries: { dubu: {}, other: { default: true } } } }],
+  ['같은 봇이 다른 주소로 붙어 다른 에이전트에 묶임', 'old', { accounts: { old: twin({ baseUrl: 'http://mm.internal' }) }, bindings: [bind('old', 'other')], ...fleet }],
+  ['누구인지 모르는 계정(서버에 못 닿음)', 'old', { accounts: { old: twin({ botToken: 'STUCK' }) }, bindings: [bind('old', 'other')], ...fleet }],
+  ['누구인지 모르는 계정(못 쓰는 토큰)', 'old', { accounts: { old: twin({ botToken: 'DEAD' }) }, bindings: [bind('old', 'other')], ...fleet }],
 ];
 const CLEAR = [
   ['다른 서버', { accounts: { old: twin({ baseUrl: 'https://other.example' }) }, bindings: [bind('old')], ...only }],
-  ['다른 에이전트', { accounts: { old: twin() }, bindings: [bind('old', 'other')], ...two }],
-  ['내 묶임이 앞의 다른 에이전트 묶임에 밀림', { accounts: { old: twin() }, bindings: [bind('old', 'other', { peer: { kind: 'channel', id: 'c' } }), bind('*', 'dubu', { peer: { kind: 'channel', id: 'c' } }), bind('old', 'other')], ...fleet }],
-  ['묶임이 없는데 기본은 다른 에이전트', { accounts: { old: twin() }, agents: { entries: { dubu: {}, other: { default: true } } } }],
+  ['다른 에이전트의 다른 봇', { accounts: { old: twin({ botToken: 'OTHER' }) }, bindings: [bind('old', 'other')], ...two }],
+  ['내 묶임이 앞의 다른 에이전트 묶임에 밀림', { accounts: { old: twin({ botToken: 'OTHER' }) }, bindings: [bind('old', 'other', { peer: { kind: 'channel', id: 'c' } }), bind('*', 'dubu', { peer: { kind: 'channel', id: 'c' } }), bind('old', 'other')], ...fleet }],
+  ['묶임이 없는데 기본은 다른 에이전트', { accounts: { old: twin({ botToken: 'OTHER' }) }, agents: { entries: { dubu: {}, other: { default: true } } } }],
   ['꺼 둔 계정', { accounts: { old: twin({ enabled: false }) }, bindings: [bind('old')], ...only }],
   ['바로 적은 주소만 있고 토큰은 없음', { top: { baseUrl: url }, bindings: [bind(undefined)], ...only }],
   ['바로 적은 옛 설정을 default 로 꺼 둠', { top: twin(), accounts: { default: { enabled: false } }, ...only }],
+  ['다른 서버에서 누구인지 모르는 계정', { accounts: { old: twin({ baseUrl: 'https://third.example', botToken: 'STUCK' }) }, bindings: [bind('old', 'other')], ...two }],
+  ['꺼 둔 같은 봇이 다른 에이전트에 묶임', { accounts: { old: twin({ enabled: false }) }, bindings: [bind('old', 'other')], ...two }],
 ];
 /** 1.78.4 까지의 connect.mjs 가 만들던 계정 + 이웃이 직접 바꾼 칸들 */
 const open = (more = {}) => ({
@@ -192,6 +200,11 @@ describe('이미 붙은 봇 (guard.mjs)', { concurrency: 4 }, () => {
   test('이웃 답을 만드는 중이라 적용이 미뤄져도 켜기·끄기가 된다', async () => {
     const b = bot(open()), was = b.cfg(), on = await b.run('guard.mjs', [], 'deferred'); assert.equal(on.ok, true, on.o);
     const off = await b.run('guard.mjs', ['--off'], 'deferred'); assert.equal(off.ok, true, off.o); assert.deepEqual(b.cfg().channels, was.channels);
+  });
+  test('다른 에이전트의 다른 봇이 있어도 내 옛 이름은 새 이름으로 옮기고, 그 계정은 그대로 둔다', async () => {
+    const other = twin({ botToken: 'OTHER' }), b = bot({ ...two, bindings: [bind('mm-dubu'), bind('theirs', 'other')], channels: { mattermost: { enabled: true, accounts: { 'mm-dubu': twin(), theirs: other } } } }), r = await b.run('connect.mjs');
+    assert.equal(r.ok, true, r.o); assert.deepEqual(b.cfg().channels.mattermost.accounts.theirs, other); assert.deepEqual(Object.keys(b.cfg().channels.mattermost.accounts).sort(), ['theirs', ACCT]);
+    assert.deepEqual(b.cfg().bindings.map((x) => x.match.accountId).sort(), ['theirs', ACCT]);
   });
   test('옛 계정 이름을 새 이름으로 옮겨도 처음으로 되돌릴 수 있다', async () => {
     const c = open({ botToken: 'T' }), all = c.channels.mattermost.accounts; all['mm-dubu'] = all[ACCT]; delete all[ACCT];

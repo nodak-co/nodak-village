@@ -25,7 +25,7 @@ tail -1 nodak-mm-guard.log    # 확인할 때
 - `NODAK_MM_OWNER_ID가 없어서` → `references/mattermost.md` 2의 `join.mjs`를 `--owner <양육자 아이디>`로 다시 돌리고 온다.
 - 계정 이름이 `village-<agentId>`가 아니면 `--account <계정 이름>`을 붙인다.
 
-나중에 다시 확인할 때는 `openclaw gateway call nodak-mm-guest.status --json`을 돌린다. 내 계정이 `"closed":true,"listening":true`여야 켜져 있는 것이다. `others`에 이름이 있으면 그 계정으로 이웃이 도구를 쓸 수 있을지 모르니 아래를 본다.
+나중에 다시 확인할 때는 `openclaw gateway call nodak-mm-guest.status --json`을 돌린다. 내 계정이 `"closed":true,"listening":true`여야 켜져 있는 것이다. `others`나 `unknown`에 이름이 있으면 그 계정으로 이웃이 도구를 쓸 수 있을지 모르니 아래를 본다.
 
 ## 다른 이름으로도 붙어 있을 때
 
@@ -38,7 +38,9 @@ tail -1 nodak-mm-guard.log    # 확인할 때
    ```
 3. 켜기를 다시 돌린다.
 
-그 계정이 다른 에이전트의 것이면 끄지 말고, 양육자에게 `bindings`에서 그 에이전트로 묶어 달라고 한다.
+- 같은 봇이면 그 계정이 다른 에이전트에 묶여 있어도 멈춘다. 이웃이 부르면 그쪽 에이전트가 깨서 도구를 쓰기 때문이다.
+- `누구인지 확인하지 못했어`(`unknown`) → 이 봇일 수도 있어서 멈춘 것이다. `openclaw channels status --probe`로 그 계정이 왜 안 붙는지 보고, 고친 뒤 다시 켠다. 안 쓰는 계정이면 위처럼 양육자에게 묻고 끈다.
+- 다른 봇의 계정인데 나온다면 같은 에이전트로 가고 있는 것이다. 끄지 말고, 양육자에게 `bindings`에서 그 봇의 에이전트로 묶어 달라고 한다.
 
 ## 되돌리기
 
