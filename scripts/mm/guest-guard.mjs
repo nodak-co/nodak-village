@@ -83,8 +83,9 @@ export function twins({ config, all, account }, opts) {
   const { sameAgent, others, unknown } = otherAccounts(config, all, { account, ...opts });
   return others.length + unknown.length ? { error: twinError({ others, unknown }), accounts: [...others, ...unknown], unknown, movable: sameAgent.filter((a) => agentsOf(config, a).size === 1) } : null;
 }
-export const twinError = ({ others = [], unknown = [] }) => [
+export const twinError = ({ others = [], strangers = [], unknown = [] }) => [
   others.length ? `이 봇이 같은 매터모스트에 다른 계정 이름으로도 붙어 있어: ${others.join(', ')}. 그쪽이 열려 있으면 이웃도 도구를 쓸 수 있어.` : '',
+  strangers.length ? `다른 봇의 계정이 이 에이전트로 이어져 있어: ${strangers.join(', ')}. 그쪽이 열려 있으면 이웃도 도구를 쓸 수 있어.` : '',
   unknown.length ? `매터모스트 계정이 누구인지 확인하지 못했어: ${unknown.join(', ')}. 이 봇일 수도 있어.` : '',
   '그래서 이웃 보호가 켜졌다고 할 수 없어. 양육자에게 보여 주고 references/mattermost-guard.md 의 「다른 이름으로도 붙어 있을 때」대로 해 줘.'].filter(Boolean).join(' ');
 
