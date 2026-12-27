@@ -24,6 +24,15 @@ describe('마을 성격 파일', { concurrency: 4 }, () => {
     ['공개 제목이 두 개', `## 이웃에게 보여 줄 나\n- 대장님-비공개\n\n${open}`], ['안 닫힌 주석', `<!-- 예시\n## 이웃에게 보여 줄 나\n- 대장님-비공개\n`]])
     it(`${name}: 이웃 턴엔 안 들어감`, {}, async (v) => { write(v, text); assert.ok(!(await guestSees(v)).includes('너의 마을 성격')); });
   for (const n of [1490, 1495, 1600]) it(`${n}자쯤에 걸친 번호: 일부도 안 들어감`, {}, async (v) => { write(v, `## 이웃에게 보여 줄 나\n- ${'가'.repeat(n - 3)} 010-1234-5678\n`); assert.ok(!(await guestSees(v)).includes('010')); });
+  for (const [name, ch] of [['U+2028', '\u2028'], ['U+2029', '\u2029'], ['U+0085', '\x85'], ['\\v', '\v'], ['\\f', '\f']])
+    it(`줄바꿈 문자가 ${name}: 공개 칸만`, {}, async (v) => { write(v, SOUL.replaceAll('\n', ch)); assert.match(await guestSees(v), /두부-공개/); });
+  it('업데이트 전부터 이어진 대화에도 성격과 채널 규칙이 같이 들어감', {}, async (v) => {
+    const { post } = await v.say(OWNER, ASK); write(v, SOUL); await v.say(OWNER, ASK, { root_id: post.id });
+    const c = v.calls()[1]; assert.ok(c.argv.includes('--resume')); assert.match(c.input, /채널에 쓰는 답은 이웃도 다 보니[\s\S]*대장님-비공개/);
+  });
+  for (const fine of ['양육자와 나들이 가는 걸 좋아한다', '접수 번호 120251227001', '2023-12-19에 태어남'])
+    it(`평범한 소개 「${fine}」: 빠지지 않음`, {}, async (v) => { write(v, `${open}- ${fine}\n- 끝줄-공개\n`); const p = await guestSees(v); assert.ok(p.includes(fine) && p.includes('끝줄-공개')); });
+  it('아주 긴 글이어도 바로 답함', {}, async (v) => { write(v, `${open}- ${'a'.repeat(300000)}\n`); const at = Date.now(); await guestSees(v); assert.ok(Date.now() - at < 5000); });
   it('채널에서 비공개 칸을 말하지 말라는 규칙이 양육자 턴에 있음', {}, async (v) => { write(v, SOUL); await v.say(OWNER, ASK); assert.match(after(v.calls()[0], '--append-system-prompt'), /밖에 적힌 내용을 말하지 마/); assert.match(v.calls()[0].input, /\[채널/); });
   it('고치면 다시 켜지 않아도 다음 답부터 바뀜, 이어진 대화에도 들어감', {}, async (v) => {
     write(v, SOUL); const { post } = await v.say(OWNER, ASK);

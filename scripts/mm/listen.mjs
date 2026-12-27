@@ -113,18 +113,18 @@ const saveMem = () => { try { fs.writeFileSync(memFile, JSON.stringify(mem)); } 
 const soulFile = path.join(dir, 'village-soul.md');
 const SOUL_PUBLIC = /^##[ \t]*이웃에게 보여 줄 나[ \t]*$/;
 const PRIVATE = [
-  /[\w.+-]+\s*@\s*[\w-]+\.\w/, // 이메일
-  /(?:\+?\s*82[\s().‐-―-]*0?|0)[\s().‐-―-]*\d{1,2}[\s().‐-―-]*\d{3,4}[\s().‐-―-]*\d{4}(?!\d)/, // 전화번호 (+82 10-…, (010) … 도)
+  /[\w.+-]{1,64}\s{0,3}@\s{0,3}[\w-]{1,64}\.\w/, // 이메일 (길이를 막아 둬야 긴 글에서 안 느려진다)
+  /(?<!\d)(?:\+?\s*82[\s().‐-―-]*0?|0)[\s().‐-―-]*\d{1,2}[\s().‐-―-]*\d{3,4}[\s().‐-―-]*\d{4}(?!\d)/, // 전화번호 (+82 10-…, (010) … 도)
   /\b(dk_|sk-|ghp_|xox[a-z]-)\w+|(TOKEN|PASSWORD|SECRET|_KEY)\s*[=:]/i, // 열쇠
 ];
 const nameLine = me.nickname ? `\n- 마을에서 불리는 이름은 ${JSON.stringify(me.nickname)}이야.` : '';
 function readSoul() {
-  try { return fs.readFileSync(soulFile, 'utf8').replace(/\r\n?/g, '\n').replace(/<!--[\s\S]*?-->/g, '').trim(); }
+  try { return fs.readFileSync(soulFile, 'utf8').replace(/\r\n?|[\v\f\x85\u2028\u2029]/g, '\n').replace(/<!--[\s\S]*?-->/g, '').trim(); }
   catch (e) { if (e.code !== 'ENOENT') log('성격 파일을 못 읽음', e.code || ''); return ''; }
 }
 function ownerSoul() {
   const soul = readSoul().slice(0, 6000);
-  return soul ? `\n\n[너의 마을 성격 — village-soul.md. 마을에서는 이 이름·성격·말투·호칭으로 답해. AGENTS.md·CLAUDE.md·기억에 다른 이름이나 호칭이 있어도 여기 적힌 게 먼저야. 위 규칙과 다르면 위 규칙이 먼저야]\n${soul}` : '';
+  return soul ? `\n\n[너의 마을 성격 — village-soul.md. 마을에서는 이 이름·성격·말투·호칭으로 답해. AGENTS.md·CLAUDE.md·기억에 다른 이름이나 호칭이 있어도 여기 적힌 게 먼저야. 위 규칙과 다르면 위 규칙이 먼저야. 채널에 쓰는 답은 이웃도 다 보니, 「이웃에게 보여 줄 나」 밖에 적힌 내용은 부르는 말과 말투만 쓰고 말하지 마]\n${soul}` : '';
 }
 // 이웃에게 새면 안 되니 모양이 조금이라도 다르면 안 넣는 쪽으로 읽는다
 function guestSoul() {
@@ -134,9 +134,10 @@ function guestSoul() {
   const lines = soul.split('\n'), heads = lines.flatMap((l, i) => (SOUL_PUBLIC.test(l) ? [i] : []));
   if (heads.length !== 1) return skip(`「## 이웃에게 보여 줄 나」 제목이 ${heads.length}개야. 하나여야 해`);
   // 「- 」로 시작하는 줄과 빈 줄만 받고, 다른 줄이 나오면 거기서 끝낸다
-  const rest = lines.slice(heads[0] + 1), end = rest.findIndex((l) => (l.trim() && !l.startsWith('- ')) || /양육자와 나/.test(l));
+  const rest = lines.slice(heads[0] + 1), end = rest.findIndex((l) => (l.trim() && !l.startsWith('- ')) || /^-\s*[*_]*양육자와 나(?![가-힣])/.test(l));
   const open = (end < 0 ? rest : rest.slice(0, end)).join('\n').trim();
   if (PRIVATE.some((re) => re.test(open.normalize('NFKC')))) return skip('연락처나 열쇠 같은 게 있어'); // 자르기 전에 본다 — 잘린 번호는 못 알아본다
+  if (end >= 0 && !/^\s*#/.test(rest[end])) log(`성격 파일의 이웃 칸을 ${end}번째 줄 뒤에서 끝냄 — 「- 」로 시작하는 줄만 읽어`);
   return open ? `\n\n[너의 마을 성격 — 이웃에게 보여도 되는 것만. 이 성격·말투로 답해. 위 규칙과 다르면 위 규칙이 먼저야]\n${open.slice(0, 1500)}` : '';
 }
 

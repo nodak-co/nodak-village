@@ -82,7 +82,7 @@
     "scripts/mm/guest-guard.mjs": "b372e720af343f48af5a74c0bc0534f73df476bd6f6c0644ada5b56998565d72",
     "scripts/mm/id.mjs": "60d29aed4603ff980cef747f4b78757caa23dfd171e99fe61f98d8be1529bedd",
     "scripts/mm/join.mjs": "2c5846126a19a65104cf69578121a18cd69052b301988d6390843cc4e5777f96",
-    "scripts/mm/listen.mjs": "d27d71784c8cb8173d1763746a15b1383799c99adf84eb54f1defcc4e05656e2",
+    "scripts/mm/listen.mjs": "a1ccce8b86274dff904b380621a8c1867856c171231b50f85d67d16b80356d17",
     "scripts/mm/move.mjs": "849611da49782b804a7ff4932f5bae1088056a6dd0f026465b8f92d8e4f0276b",
     "scripts/mm/openclaw-guest/index.mjs": "a9e2c49aee36d35aa7564a0c6ceceeb26db6fce0c84fa2fce893e80adf4e23ef",
     "scripts/mm/openclaw-guest/openclaw.plugin.json": "f80cac3a31f13f1f58fb67dd6afc23815bd8ede83a52faa1803c8ed1d6dcf740",
