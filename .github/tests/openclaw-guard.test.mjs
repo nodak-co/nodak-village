@@ -30,7 +30,7 @@ await new Promise((r) => srv.listen(0, '127.0.0.1', r));
 const url = `http://127.0.0.1:${srv.address().port}`, homes = [];
 after(() => { srv.close(); for (const h of homes) fs.rmSync(h, { recursive: true, force: true }); });
 
-function bot(config = {}, { owner = OWNER } = {}) {
+function bot(config = {}, { owner = OWNER, gateway = {} } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-')); homes.push(home);
   const token = path.basename(home), file = path.join(home, 'openclaw.json');
   fs.writeFileSync(file, JSON.stringify(config));
@@ -41,7 +41,7 @@ function bot(config = {}, { owner = OWNER } = {}) {
     run: (script, extra = [], mode = '') => new Promise((ok) => {
       const c = spawn(process.execPath, [path.join(MM, script), '--env', path.join(home, 'mm-test'), '--agent', 'dubu', ...extra], { cwd: home, env: {
         PATH: `${path.join(HERE, 'fake-bin')}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, FAKE_OC: home, FAKE_OC_MODE: mode,
-        DIARY_API: 'http://127.0.0.1:1', VILLAGE_AUTO_UPDATE: '0', NODE_OPTIONS: `--import=${path.join(HERE, 'fast-clock.mjs')}` } });
+        FAKE_OC_GATEWAY_ENV: JSON.stringify(gateway), DIARY_API: 'http://127.0.0.1:1', VILLAGE_AUTO_UPDATE: '0', NODE_OPTIONS: `--import=${path.join(HERE, 'fast-clock.mjs')}` } });
       let o = ''; c.stdout.on('data', (d) => (o += d)); c.stderr.on('data', (d) => (o += d));
       c.on('close', () => { const line = o.split('\n').find((l) => l.startsWith('RESULT ')); ok({ ...(line ? JSON.parse(line.slice(7)) : { ok: null }), o }); });
     }),
@@ -76,7 +76,7 @@ const CLEAR = [
 const open = (more = {}) => ({
   messages: { groupChat: { mentionPatterns: ['두부야'] } }, plugins: { allow: ['mattermost', 'other'], entries: { other: { enabled: true, config: { a: 1 } } } },
   channels: { slack: { enabled: true, groupPolicy: 'open' }, mattermost: { enabled: true, accounts: { mine: { baseUrl: 'https://other.example', groupPolicy: 'open' },
-    [ACCT]: { baseUrl: url, dmPolicy: 'pairing', groupPolicy: 'open', chatmode: 'onmessage', allowFrom: [OWNER], ...more } } } },
+    [ACCT]: { baseUrl: url, botToken: 'T', dmPolicy: 'pairing', groupPolicy: 'open', chatmode: 'onmessage', allowFrom: [OWNER], ...more } } } },
 });
 
 describe('새로 붙이기 (connect.mjs)', { concurrency: 4 }, () => {
@@ -114,6 +114,59 @@ for (const script of ['guard.mjs', 'connect.mjs']) describe(`같은 봇이 다�
     assert.equal(r.ok, true, r.o); const now = b.cfg().channels.mattermost; now.accounts[ACCT] = was.accounts[ACCT]; assert.deepEqual(now, was);
   });
   test('설정을 못 읽으면 없다고 보지 않고 멈춘다', async () => { const b = bot(mix(only)), was = b.cfg(), r = await b.run(script, [], 'unreadable'); assert.equal(r.ok, false, r.o); assert.deepEqual(b.cfg(), was); });
+});
+/** 오픈클로가 다르게 읽는 모양들: own = 내 계정 칸, top = channels.mattermost 에 바로 적은 값. 문 말고는 그대로 둔다 */
+const shape = (own, { top = {}, key = ACCT, more = {} } = {}) => ({ ...only, bindings: [bind(key)], channels: { mattermost: { enabled: true, ...top, accounts: { ...(own ? { [key]: own } : {}), ...more } } } });
+const REF = { source: 'env', provider: 'default', id: 'X' }, same = async (b, r, was) => { assert.equal(r.ok, false, r.o); assert.deepEqual(b.cfg(), was); assert.ok(!fs.existsSync(path.join(b.home, 'installed'))); assert.ok(!r.o.includes(TOKEN)); };
+describe('계정을 오픈클로가 읽는 대로 읽는다', { concurrency: 4 }, () => {
+  for (const [name, config, key = ACCT, opt, extra = []] of [
+    ['주소·토큰을 물려받음', shape({ groupPolicy: 'open' }, { top: { baseUrl: url, botToken: TOKEN }, more: { default: { enabled: false } } })],
+    ['주소만 물려받음', shape({ botToken: TOKEN }, { top: { baseUrl: url } })],
+    ['가려 둔 토큰', shape({ baseUrl: url, botToken: REF })],
+    ['이름의 대소문자가 다름', shape(twin(), { key: 'Village-Dubu' }), 'Village-Dubu'],
+    ['이름 끝이 -', shape(twin(), { key: `${ACCT}-` }), `${ACCT}-`, {}, ['--account', `${ACCT}-`]],
+  ]) test(`켜기 — ${name}`, async () => {
+    const b = bot(config, opt), was = b.cfg(), on = await b.run('guard.mjs', extra); assert.equal(on.ok, true, on.o);
+    const now = b.cfg().channels.mattermost; assert.deepEqual(door(now.accounts[key]), LOCKED); assert.deepEqual(Object.keys(now.accounts), Object.keys(was.channels.mattermost.accounts));
+    const off = await b.run('guard.mjs', ['--off', ...extra]); assert.equal(off.ok, true, off.o); assert.deepEqual(b.cfg().channels, was.channels);
+  });
+  for (const [name, config, gateway] of [['게이트웨이에만 있는 환경변수', shape({ groupPolicy: 'open' }, { key: 'default' }), { MATTERMOST_URL: url, MATTERMOST_BOT_TOKEN: TOKEN }], ['계정 칸 없이 바로 적음', shape(null, { key: 'default', top: twin() }), {}], ['계정 칸도 주소도 없이 환경변수만', shape(null, { key: 'default' }), { MATTERMOST_URL: url, MATTERMOST_BOT_TOKEN: TOKEN }]])
+    test(`default 계정 켜기 — ${name}`, async () => {
+      const b = bot(config, { gateway }), was = b.cfg(), r = await b.run('guard.mjs', ['--account', 'default']); assert.equal(r.ok, true, r.o); assert.deepEqual(door(b.cfg().channels.mattermost.accounts.default), LOCKED);
+      assert.equal((await b.run('guard.mjs', ['--off', '--account', 'default'])).ok, true); assert.deepEqual(b.cfg().channels, was.channels);
+    });
+  for (const [name, config, mode, gateway] of [
+    ['주소가 없음', shape({ botToken: TOKEN })], ['토큰이 없음', shape({ baseUrl: url })], ['계정이 꺼짐', shape(twin({ enabled: false }))], ['채널이 꺼짐', shape(twin(), { top: { enabled: false } })],
+    ['이름 있는 계정은 환경변수를 안 씀', shape({ groupPolicy: 'open' }), '', { MATTERMOST_URL: url, MATTERMOST_BOT_TOKEN: TOKEN }],
+    ['토큰이 죽음', shape(twin({ botToken: 'DEAD' }))], ['같은 이름으로 읽히는 계정이 둘', shape(twin(), { more: { 'Village-Dubu': twin() } })], ['default 로 읽히는 한글 이름', shape(twin(), { top: { baseUrl: url, botToken: TOKEN }, more: { 두부: { enabled: false } } })],
+    ['게이트웨이가 꺼짐', shape(twin()), 'down'], ['게이트웨이가 아직 안 읽음', shape(twin()), 'stale'], ['방금 끈 계정을 게이트웨이가 아직 켜진 걸로 앎', shape(twin({ enabled: false })), 'old'], ['방금 바꾼 주소를 게이트웨이가 아직 모름', shape(twin()), 'moved'],
+    ['방금 지운 토큰을 게이트웨이가 아직 가진 걸로 앎', shape({ baseUrl: url }), 'old'], ['방금 지운 주소를 게이트웨이가 아직 가진 걸로 앎', shape({ botToken: TOKEN }), 'old'],
+    ['오픈클로가 안 읽는 이름', shape(null, { top: { baseUrl: url }, more: { 'village.dubu': twin() } })], ['명단의 다른 사람을 물려받음', shape(twin(), { top: { allowFrom: [OWNER, FRIEND] } })],
+  ]) test(`켜기 전에 멈춤 — ${name}`, async () => { const b = bot(config, { gateway }), was = b.cfg(), r = await b.run('guard.mjs', [], mode); await same(b, r, was); assert.ok(r.error, r.o); });
+  test('다른 이름으로 붙은 봇: 게이트웨이에만 있는 환경변수로 붙은 default 도 찾는다', async () => {
+    const b = bot(shape(twin(), { more: { default: {} } }), { gateway: { MATTERMOST_URL: url, MATTERMOST_BOT_TOKEN: TOKEN } }), was = b.cfg(), r = await b.run('guard.mjs'); await same(b, r, was); assert.deepEqual(r.accounts, ['default']);
+  });
+  for (const [name, config, ok, mode] of [
+    ['남의 봇 (토큰을 물려받음)', shape({ groupPolicy: 'open' }, { top: { baseUrl: url, botToken: 'OTHER' }, more: { default: { enabled: false } } }), false], ['남의 봇 (이름의 대소문자가 다름)', shape(twin({ botToken: 'OTHER' }), { key: 'Village-Dubu' }), false],
+    ['꺼 둔 계정', shape(twin({ enabled: false })), false], ['누구인지 확인 못 함', shape(twin({ botToken: 'STUCK' })), false], ['명단의 다른 사람을 물려받음', shape(twin(), { top: { allowFrom: [FRIEND] } }), false],
+    ['꺼진 채널을 켜면 같이 켜지는 계정', shape(null, { top: { enabled: false }, more: { old: twin() } }), false], ['게이트웨이가 꺼짐', shape(twin()), false, 'down'],
+    ['내 봇', shape(twin()), true], ['이미 죽은 토큰', shape(twin({ botToken: 'DEAD' })), true],
+  ]) test(`연결하기(connect.mjs) — ${name}: ${ok ? '덮어쓴다' : '아무것도 바꾸기 전에 멈춘다'}`, async () => { const b = bot(config), was = b.cfg(), r = await b.run('connect.mjs', [], mode); if (ok) assert.equal(r.ok, true, r.o); else await same(b, r, was); });
+});
+test('연결하기: 이름에 못 쓰는 글자는 오픈클로가 읽는 이름으로 바꿔 적고, 모든 계정(*) 묶음은 안 지운다', async () => {
+  const all = bind('*', 'other'), b = bot({ ...two, bindings: [all] }), r = await b.run('connect.mjs', ['--account', 'mm.dubu']); assert.equal(r.ok, true, r.o);
+  assert.deepEqual(Object.keys(b.cfg().channels.mattermost.accounts), ['mm-dubu']);
+  const c = bot({ ...two, bindings: [all] }), d = await c.run('connect.mjs', ['--account', 'default']); assert.equal(d.ok, true, d.o); assert.deepEqual(c.cfg().bindings, [all, bind('default')]);
+});
+test('연결하기: 환경변수로만 붙어 있는 남의 default 자리를 덮어쓰지 않는다', async () => {
+  const b = bot(shape(null), { gateway: { MATTERMOST_URL: url, MATTERMOST_BOT_TOKEN: 'OTHER' } }), was = b.cfg(), r = await b.run('connect.mjs', ['--account', 'default']); await same(b, r, was);
+});
+test('연결하기: 꺼진 채널에 바로 적은 default 가 내 자리면 --replace 로 덮어쓴다', async () => {
+  const b = bot(shape(null, { top: twin({ enabled: false }) })), r = await b.run('connect.mjs', ['--account', 'default', '--replace']); assert.equal(r.ok, true, r.o);
+});
+test('끄기: 지금 설정을 못 읽으면 아무것도 안 바꾼다', async () => {
+  const b = bot(shape(null, { key: 'default', top: twin() })); assert.equal((await b.run('guard.mjs', ['--account', 'default'])).ok, true);
+  const was = b.cfg(), r = await b.run('guard.mjs', ['--off', '--account', 'default'], 'unreadable'); assert.equal(r.ok, false, r.o); assert.deepEqual(b.cfg(), was);
 });
 describe('이미 붙은 봇 (guard.mjs)', { concurrency: 4 }, () => {
   test('켜면 문과 플러그인 칸만 바뀌고, 끄면 처음으로 돌아간다', async () => {

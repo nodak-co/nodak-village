@@ -17,8 +17,10 @@ tail -1 nodak-mm-guard.log    # 확인할 때
 ```
 
 - `"ok":true,"guard":true` → 켜졌다. 켜져 있는 게이트웨이에게 직접 물어본 결과다.
-- `양육자 말고 다른 사람이 있어서` → 아무것도 안 바뀌었다. `others`에 나온 ID를 양육자에게 보여 준다. 양육자가 빼도 된다고 하면 `channels.mattermost.accounts.<계정>`의 `allowFrom`·`groupAllowFrom`에서 빼고 다시 돌린다.
+- `양육자 말고 다른 사람이 있어서` → 아무것도 안 바뀌었다. `others`에 나온 ID를 양육자에게 보여 준다. 양육자가 빼도 된다고 하면 `channels.mattermost.accounts.<계정>`의 `allowFrom`·`groupAllowFrom`에서 빼고 다시 돌린다. 거기 없으면 `channels.mattermost`에 바로 적은 명단을 물려받은 것이니 그쪽에서 뺀다.
 - `다른 계정 이름으로도 붙어 있어` → 아래 「다른 이름으로도 붙어 있을 때」를 본다.
+- `못 읽었어`·`못 들어가고 있어서`·`아직 안 읽은 계정`·`꺼져 있거나` → 아무것도 안 바뀌었다. 오픈클로가 지금 내 계정으로 매터모스트에 못 붙는 상태라, 닫으면 이웃에게 답도 못 한다. `openclaw channels status --probe`로 게이트웨이와 내 계정이 켜져 있고 붙어 있는지 본 뒤 다시 돌린다. **그때까지는 이웃이 불러도 도구가 돌 수 있다.**
+- `같은 이름으로 읽는 계정` → 아무것도 안 바뀌었다. 이름을 양육자에게 보여 주고 하나만 남긴다.
 - `이웃 대화가 안 켜졌어` → 문은 닫혔고 양육자만 부를 수 있다. 이웃에게는 답하지 않는다. `openclaw logs`를 보고, 오픈클로가 오래됐으면 올린 뒤 다시 돌린다.
 - `NODAK_MM_OWNER_ID가 없어서` → `references/mattermost.md` 2의 `join.mjs`를 `--owner <양육자 아이디>`로 다시 돌리고 온다.
 - 계정 이름이 `village-<agentId>`가 아니면 `--account <계정 이름>`을 붙인다.

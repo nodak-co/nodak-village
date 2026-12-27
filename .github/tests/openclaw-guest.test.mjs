@@ -6,8 +6,12 @@ import http from 'node:http';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-const { default: plugin, listen, readDoor, makeLimiter, cleanReply } = await import(new URL('scripts/mm/openclaw-guest/index.mjs', process.env.SKILL_DIR ? `file://${process.env.SKILL_DIR}/` : new URL('../../', import.meta.url)));
+import { register } from 'node:module';
+// 플러그인이 부르는 오픈클로 공개 함수를 흉내로 바꾼다
+register(`data:text/javascript,${encodeURIComponent(`export const resolve = (s, c, next) => s.startsWith('openclaw/plugin-sdk/') ? { url: ${JSON.stringify(new URL('fake-openclaw.mjs', import.meta.url).href)}, shortCircuit: true } : next(s, c);`)}`);
+const { default: plugin, listen, openclawAccounts, readDoor, makeLimiter, cleanReply } = await import(new URL('scripts/mm/openclaw-guest/index.mjs', process.env.SKILL_DIR ? `file://${process.env.SKILL_DIR}/` : new URL('../../', import.meta.url)));
 
+const accounts = await openclawAccounts?.({}); // 옛 판에는 없다
 const uid = (s) => s.padEnd(26, '0');
 const ME = uid('me'), OWNER = uid('keeper'), HUMAN = uid('neighbor'), BOT = uid('otherbot'), ACCT = 'village-dubu';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -22,7 +26,7 @@ const fakeRoute = ({ cfg, channel, accountId, teamId, peer }) => {
   return { agentId: cfg.bindings.filter(fits).sort((a, b) => rank(a) - rank(b))[0]?.agentId ?? 'main' };
 };
 
-async function village({ door = LOCKED, reply = () => '안녕하세요', base = '', config: extra = {}, route = fakeRoute, channel, start } = {}) {
+async function village({ door = LOCKED, reply = () => '안녕하세요', base = '', config: extra = {}, route = fakeRoute, channel, start, edit } = {}) {
   const users = { [ME]: { id: ME, username: 'dubu' }, [OWNER]: { id: OWNER, username: 'keeper' }, [HUMAN]: { id: HUMAN, username: 'neighbor' }, [BOT]: { id: BOT, username: 'otherbot', is_bot: true } };
   const posts = [], calls = [], logs = []; let sock, clock = 1000, lookupFails = false;
   const add = (p) => { const q = { id: `post-${posts.length + 1}`, type: '', root_id: '', create_at: ++clock, ...p }; posts.push(q); return q; };
@@ -45,7 +49,8 @@ async function village({ door = LOCKED, reply = () => '안녕하세요', base = 
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const off = new AbortController(), config = { ...extra, bindings: [{ agentId: 'dubu', match: { channel: 'mattermost', accountId: ACCT } }],
     channels: { mattermost: { accounts: { [ACCT]: { baseUrl: `http://127.0.0.1:${srv.address().port}${base}`, botToken: 'FAKE', ...door } } } } };
-  const opts = { accountId: ACCT, route, signal: off.signal, currentConfig: () => config, log: (s) => logs.push(s),
+  edit?.(config.channels.mattermost, config.channels.mattermost.accounts[ACCT]);
+  const opts = { accountId: ACCT, accounts, route, signal: off.signal, currentConfig: () => config, log: (s) => logs.push(s),
     complete: async (p) => { calls.push(p); const r = await reply(p); return typeof r === 'string' ? { text: r, agentId: p.agentId ?? 'main', execution: { mode: 'isolated-agent-runtime', owner: { kind: 'harness', id: 'openclaw' } } } : r; } };
   const ear = (start ?? listen)(opts);
   assert.ok(await until(() => ear.status().listening), logs.join());
@@ -118,6 +123,11 @@ describe('이웃 대화', { concurrency: 8 }, () => {
     for (const m of ['@dubu.other 안녕', '@dubu-2 안녕', '@dubu_x 안녕']) v.say(HUMAN, m); assert.ok(await v.quiet()); await v.ask(HUMAN, '안녕 @dubu.');
   });
   it('주소가 /api/v4 로 끝나도 된다', { base: '/api/v4/' }, async (v) => { await v.ask(HUMAN, '@dubu 안녕'); });
+  for (const [name, change] of [
+    ['주소·토큰을 물려받음', (mm, a) => { mm.baseUrl = a.baseUrl; mm.botToken = a.botToken; delete a.baseUrl; delete a.botToken; mm.accounts.default = { enabled: false }; }],
+    ['주소만 물려받음', (mm, a) => { mm.baseUrl = a.baseUrl; delete a.baseUrl; }],
+    ['문을 물려받음', (mm, a) => { for (const k of Object.keys(LOCKED)) { mm[k] = a[k]; delete a[k]; } }]])
+    it(`계정이 ${name}: 오픈클로처럼 읽어 답한다`, { edit: change }, async (v) => { assert.equal((await v.ask(HUMAN, '@dubu 안녕')).answer.message, '안녕하세요'); assert.equal(v.ear.status().closed, true); });
   it('제미나이 CLI 를 쓰는 봇은 모델을 안 부르고 안내만 (양육자와 한 줄을 쓴다)', { config: { agents: { defaults: { models: { 'google/*': { agentRuntime: { id: 'google-gemini-cli' } } } } } } }, async (v) => {
     assert.match((await v.ask(HUMAN, '@dubu 안녕')).answer.message, /양육자가 부를 때만/); assert.equal(v.calls.length, 0);
   });
@@ -126,16 +136,17 @@ describe('이웃 대화', { concurrency: 8 }, () => {
     plugin.register({ pluginConfig: { accounts: { [ACCT]: {} } }, logger: { warn: log }, registerService: (s) => { service = s; }, registerGatewayMethod: (_, f) => { status = f; },
       runtime: { config: { current: currentConfig }, channel: { routing: { resolveAgentRoute: route } }, llm: { complete: async (p) => { if (scope.getStore()?.closed) throw new Error('Async work scope is closed'); return complete(p); } } } });
     scope.run(at, () => service.start({ scheduler: { signal, schedule: ({ run }) => detached(() => setTimeout(run, 0)) } })); at.closed = true;
-    return { status: () => { let s; status({ respond: (_, all) => { s = all[ACCT]; } }); return s; } };
+    return { status: () => { let s; status({ respond: (_, all) => { s = all[ACCT]; } }); return s ?? {}; } };
   } }, async (v) => { assert.equal((await v.ask(HUMAN, '@dubu 안녕')).answer.message, '안녕하세요'); });
   it('이웃 답은 동시에 2개까지', { reply: () => new Promise(() => {}) }, async (v) => { for (let i = 0; i < 4; i++) v.say(HUMAN, '@dubu 멈춰'); await until(() => v.calls.length === 2); assert.ok(await v.quiet()); assert.equal(v.calls.length, 2); });
 });
 
 test('문: 양육자 한 명만 있을 때만 닫힘', () => {
-  const closed = (more, top = {}) => readDoor({ ...top, accounts: { a: { ...LOCKED, ...more } } }, 'a').closed;
+  const closed = (more, top = {}) => readDoor(accounts(JSON.parse(JSON.stringify({ channels: { mattermost: { baseUrl: 'http://x', botToken: 't', ...top, accounts: { a: { ...LOCKED, ...more } } } } }))).find((a) => a.name === 'a')).closed;
   assert.equal(closed({}), true);
   for (const more of [{ dmPolicy: 'pairing' }, { groupPolicy: 'open' }, { dmPolicy: undefined }, { allowFrom: [OWNER, HUMAN] }, { groupAllowFrom: ['*'] }, { groupAllowFrom: undefined }, { allowFrom: ['accessGroup:x'], groupAllowFrom: ['accessGroup:x'] }, { dangerouslyAllowNameMatching: undefined }, { enabled: false }]) assert.equal(closed(more), false, JSON.stringify(more));
-  assert.equal(closed({}, { enabled: false }), false); assert.equal(readDoor(undefined, 'a').closed, false);
+  assert.equal(closed({}, { enabled: false }), false); assert.equal(readDoor(undefined).closed, false);
+  assert.equal(closed({ allowFrom: undefined, groupAllowFrom: undefined }, { allowFrom: [OWNER], groupAllowFrom: [OWNER] }), true); assert.equal(closed({ allowFrom: undefined }, { allowFrom: [OWNER, HUMAN] }), false);
 });
 test('횟수: 사람 1시간 30번, 모두 합쳐 100번, 1시간 뒤 다시', () => {
   const take = makeLimiter(), n = (who, count, now) => Array.from({ length: count }, (_, i) => take(`${who}${i}`, who, false, now)).filter(Boolean).length;
