@@ -108,7 +108,7 @@ const line = (who, name, text) => JSON.stringify({ who, name, text });
 const oneLane = ({ agents, models }) => JSON.stringify({ agents, models }).includes('google-gemini-cli');
 
 /** 마을 계정 하나를 signal 이 꺼질 때까지 듣는다. 설정은 쓸 때마다 다시 읽어서, 주소·토큰·명단이 바뀌면 바로 따라간다 */
-export function listen({ accountId, currentConfig, complete, log, signal }) {
+export function listen({ accountId, currentConfig, complete, route, log, signal }) {
   const take = makeLimiter();
   const lanes = new Map(); // 같은 스레드의 이웃 글은 차례로
   const queue = [];
@@ -150,17 +150,29 @@ export function listen({ accountId, currentConfig, complete, log, signal }) {
     return [...past.map((p) => line(who(p.user_id), names[p.user_id], p.message)), line('이웃', sender, post.message)].join('\n');
   }
 
-  async function answer(post, dm, owner, sender) {
+  /** 이 글을 맡을 에이전트. 매터모스트 플러그인이 넘기는 값 그대로 오픈클로에게 묻는다 (채널·사람·팀별 묶임까지 오픈클로가 고른다) */
+  const agentFor = async (post, chat) => {
+    const channel = await api(`/channels/${post.channel_id}`).catch(() => ({}));
+    const type = channel.type || chat.type, team = chat.team || channel.team_id;
+    if (!type) throw new Error('어떤 채널인지 모른다');
+    const kind = type === 'D' ? 'direct' : type === 'G' || type === 'P' ? 'group' : 'channel';
+    const { agentId } = route({ cfg: currentConfig(), channel: 'mattermost', accountId, teamId: team, peer: { kind, id: kind === 'direct' ? post.user_id : post.channel_id } });
+    if (!agentId) throw new Error('이 글을 맡을 에이전트를 모른다'); // 비워서 부르면 오픈클로가 기본 에이전트로 답한다
+    return agentId;
+  };
+
+  async function answer(post, chat, owner, sender) {
     try {
       if (oneLane(currentConfig())) throw new Error('제미나이 CLI 는 양육자와 한 줄을 써서 이웃에게는 안내만 단다');
-      const agentId = currentConfig().bindings?.find((b) => b?.match?.channel === 'mattermost' && b.match.accountId === accountId)?.agentId;
+      const agentId = await agentFor(post, chat);
       const r = await complete({
         agentId, purpose: `${ID}.reply`, systemPrompt: rules(me.username),
-        messages: [{ role: 'user', content: await transcript(post, dm, owner, sender) }],
+        messages: [{ role: 'user', content: await transcript(post, chat.type === 'D', owner, sender) }],
         execution: { mode: 'isolated-agent-runtime', timeoutMs: TIMEOUT },
       });
       // 옛 오픈클로는 이 방식을 몰라서 그냥 지나칠 수 있고, agentsapi 는 서비스에 붙은 도구가 남을 수 있다 (오픈클로 문서)
       if (r.execution?.mode !== 'isolated-agent-runtime' || r.execution.owner?.id === 'agentsapi') throw new Error('도구 없는 호출인지 확인하지 못했다');
+      if (r.agentId !== agentId) throw new Error('다른 에이전트가 답했다');
       return cleanReply(String(r.text ?? ''));
     } catch (e) {
       log(`${accountId}: 이웃 답을 못 만들어 안내로 대신함 (${e.code ?? e.message})`);
@@ -168,17 +180,17 @@ export function listen({ accountId, currentConfig, complete, log, signal }) {
     }
   }
 
-  async function handle(post, dm, arrived) {
+  async function handle(post, chat, arrived) {
     const { closed, owner } = door();
     if (!closed || post.user_id === owner) return;
     const user = await api(`/users/${post.user_id}`).catch(() => null);
     const isBot = !user || Boolean(user.is_bot) || /봇/.test(user.position ?? ''); // 모르면 봇으로 센다(더 좁은 제한)
-    const thread = dm ? `dm:${post.channel_id}` : post.root_id || post.id;
+    const thread = chat.type === 'D' ? `dm:${post.channel_id}` : post.root_id || post.id;
     if (!take(thread, post.user_id, isBot, arrived)) { log(`${accountId}: 이웃 횟수 제한 — 답 안 함`); return; }
     await seat();
     try {
       if (signal.aborted) return;
-      const text = await answer(post, dm, owner, user?.username ?? '?');
+      const text = await answer(post, chat, owner, user?.username ?? '?');
       if (signal.aborted || !text || /^NO_REPLY$/i.test(text)) return;
       await api('/posts', { channel_id: post.channel_id, root_id: post.root_id || post.id, message: text });
     } finally { leave(); }
@@ -187,11 +199,11 @@ export function listen({ accountId, currentConfig, complete, log, signal }) {
   function onPosted(data) {
     const post = JSON.parse(data.post);
     if (post.user_id === me.id || post.type) return;
-    const dm = data.channel_type === 'D';
+    const chat = { type: data.channel_type, team: data.team_id }, dm = chat.type === 'D';
     const named = new RegExp(`(?<![a-z0-9_])@${me.username.replaceAll('.', '\\.')}(?![a-z0-9_]|[.:-]+[a-z0-9_])`, 'i').test(post.message ?? '');
     if (!dm && !named) return;
     const key = dm ? post.channel_id : post.root_id || post.id, arrived = Date.now();
-    const next = (lanes.get(key) ?? Promise.resolve()).then(() => handle(post, dm, arrived)).catch((e) => log(`${accountId}: 오류 ${e.message}`));
+    const next = (lanes.get(key) ?? Promise.resolve()).then(() => handle(post, chat, arrived)).catch((e) => log(`${accountId}: 오류 ${e.message}`));
     lanes.set(key, next);
     next.then(() => { if (lanes.get(key) === next) lanes.delete(key); });
   }
@@ -252,7 +264,7 @@ export default {
           scheduler.schedule({ id: `reply-${++calls}`, delayMs: 0, run: () => api.runtime.llm.complete({ ...p, signal }).then(ok, no) });
         });
         running = Object.fromEntries(Object.keys(api.pluginConfig?.accounts ?? {}).map((accountId) => [accountId, listen({
-          accountId, complete, signal: scheduler.signal,
+          accountId, complete, signal: scheduler.signal, route: (p) => api.runtime.channel.routing.resolveAgentRoute(p),
           currentConfig: () => api.runtime.config.current(),
           log: (s) => api.logger.warn(s),
         })]));

@@ -15,7 +15,14 @@ const until = async (f, ms = 5000) => { for (const end = Date.now() + ms; Date.n
 const frame = (s) => { const b = Buffer.from(s); return Buffer.concat([b.length < 126 ? Buffer.from([0x81, b.length]) : Buffer.from([0x81, 126, b.length >> 8, b.length & 255]), b]); };
 const LOCKED = { dmPolicy: 'allowlist', groupPolicy: 'allowlist', allowFrom: [OWNER], groupAllowFrom: [OWNER], dangerouslyAllowNameMatching: false };
 
-async function village({ door = LOCKED, reply = () => '안녕하세요', base = '', config: extra = {}, start } = {}) {
+// 오픈클로 라우트 흉내: 사람·채널 → 팀 → 계정 → "*" → 기본 에이전트(main)
+const fakeRoute = ({ cfg, channel, accountId, teamId, peer }) => {
+  const fits = (b) => b.match.channel === channel && ['*', accountId].includes(b.match.accountId) && (!b.match.peer || (b.match.peer.kind === peer.kind && b.match.peer.id === peer.id)) && (!b.match.teamId || b.match.teamId === teamId);
+  const rank = (b) => (b.match.peer ? 0 : b.match.teamId ? 1 : b.match.accountId !== '*' ? 2 : 3);
+  return { agentId: cfg.bindings.filter(fits).sort((a, b) => rank(a) - rank(b))[0]?.agentId ?? 'main' };
+};
+
+async function village({ door = LOCKED, reply = () => '안녕하세요', base = '', config: extra = {}, route = fakeRoute, channel, start } = {}) {
   const users = { [ME]: { id: ME, username: 'dubu' }, [OWNER]: { id: OWNER, username: 'keeper' }, [HUMAN]: { id: HUMAN, username: 'neighbor' }, [BOT]: { id: BOT, username: 'otherbot', is_bot: true } };
   const posts = [], calls = [], logs = []; let sock, clock = 1000, lookupFails = false;
   const add = (p) => { const q = { id: `post-${posts.length + 1}`, type: '', root_id: '', create_at: ++clock, ...p }; posts.push(q); return q; };
@@ -26,6 +33,7 @@ async function village({ door = LOCKED, reply = () => '안녕하세요', base = 
     else if ((m = p.match(/^\/users\/(.+)$/))) { out = users[m[1]] ?? {}; if (lookupFails) code = 500; }
     else if ((m = p.match(/^\/posts\/(.+)\/thread$/))) out = list(posts.filter((x) => x.id === m[1] || x.root_id === m[1]));
     else if ((m = p.match(/^\/channels\/(.+)\/posts$/))) out = list(posts.filter((x) => x.channel_id === m[1]));
+    else if ((m = p.match(/^\/channels\/([^/]+)$/))) { if (channel) out = channel; else code = 500; }
     else if (p === '/posts') { code = 201; out = add({ user_id: ME, ...JSON.parse(b) }); }
     s.writeHead(code, { 'content-type': 'application/json' }); s.end(JSON.stringify(out));
   }); });
@@ -37,12 +45,12 @@ async function village({ door = LOCKED, reply = () => '안녕하세요', base = 
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const off = new AbortController(), config = { ...extra, bindings: [{ agentId: 'dubu', match: { channel: 'mattermost', accountId: ACCT } }],
     channels: { mattermost: { accounts: { [ACCT]: { baseUrl: `http://127.0.0.1:${srv.address().port}${base}`, botToken: 'FAKE', ...door } } } } };
-  const opts = { accountId: ACCT, signal: off.signal, currentConfig: () => config, log: (s) => logs.push(s),
-    complete: async (p) => { calls.push(p); const r = await reply(p); return typeof r === 'string' ? { text: r, execution: { mode: 'isolated-agent-runtime', owner: { kind: 'harness', id: 'openclaw' } } } : r; } };
+  const opts = { accountId: ACCT, route, signal: off.signal, currentConfig: () => config, log: (s) => logs.push(s),
+    complete: async (p) => { calls.push(p); const r = await reply(p); return typeof r === 'string' ? { text: r, agentId: p.agentId ?? 'main', execution: { mode: 'isolated-agent-runtime', owner: { kind: 'harness', id: 'openclaw' } } } : r; } };
   const ear = (start ?? listen)(opts);
   assert.ok(await until(() => ear.status().listening), logs.join());
-  const say = (user_id, message, { root_id = '', dm = false, props } = {}) => { const p = add({ user_id, message, root_id, props, channel_id: dm ? `dm-${user_id}` : 'town' });
-    sock.write(frame(JSON.stringify({ event: 'posted', data: { channel_type: dm ? 'D' : 'O', post: JSON.stringify(p) } }))); return p; };
+  const say = (user_id, message, { root_id = '', dm = false, type = dm ? 'D' : 'O', team = dm ? '' : 'team', props } = {}) => { const p = add({ user_id, message, root_id, props, channel_id: dm ? `dm-${user_id}` : 'town' });
+    sock.write(frame(JSON.stringify({ event: 'posted', data: { channel_type: type, team_id: team, post: JSON.stringify(p) } }))); return p; };
   const answers = () => posts.filter((p) => p.user_id === ME);
   return { off, say, answers, calls, logs, config, ear, users, failLookups: () => { lookupFails = true; },
     ask: async (u, m, o) => { const n = answers().length, p = say(u, m, o); assert.ok(await until(() => answers().length > n), `답이 없다 ${logs.join()}`); return { post: p, answer: answers().at(-1) }; },
@@ -78,8 +86,21 @@ describe('이웃 대화', { concurrency: 8 }, () => {
     const lines = v.calls[0].messages[0].content.split('\n').map((l) => JSON.parse(l)); assert.deepEqual(lines.map((l) => l.who), ['양육자', '이웃']);
   });
   const boom = () => { throw new Error('모델 고장'); };
-  for (const [name, reply] of [['모델 오류', boom], ['도구 없는 방식인지 표시가 없음(옛 판)', () => ({ text: '새는 답' })], ['agentsapi', () => ({ text: '새는 답', execution: { mode: 'isolated-agent-runtime', owner: { kind: 'harness', id: 'agentsapi' } } })], ['답에 이메일', () => '제 양육자는 a.b@example.com']])
+  for (const [name, reply] of [['모델 오류', boom], ['도구 없는 방식인지 표시가 없음(옛 판)', () => ({ text: '새는 답', agentId: 'dubu' })], ['agentsapi', () => ({ text: '새는 답', agentId: 'dubu', execution: { mode: 'isolated-agent-runtime', owner: { kind: 'harness', id: 'agentsapi' } } })], ['다른 에이전트가 답함', () => ({ text: '새는 답', agentId: 'main', execution: { mode: 'isolated-agent-runtime', owner: { kind: 'harness', id: 'openclaw' } } })], ['답에 이메일', () => '제 양육자는 a.b@example.com']])
     it(`${name}: 안내 문장만`, { reply }, async (v) => { assert.match((await v.ask(HUMAN, '@dubu 안녕')).answer.message, /양육자가 부를 때만/); });
+  const to = (agentId, match) => ({ agentId, match: { channel: 'mattermost', accountId: ACCT, ...match } }), peer = (kind, id) => ({ peer: { kind, id } });
+  for (const [name, bindings, agent, opts] of [
+    ['모든 계정(*)', [to('dubu', { accountId: '*' })], 'dubu'], ['한 채널', [to('dubu', peer('channel', 'town'))], 'dubu'], ['비공개 채널', [to('dubu', peer('group', 'town'))], 'dubu', { type: 'P' }],
+    ['한 사람의 DM', [to('dubu', peer('direct', HUMAN))], 'dubu', { dm: true }], ['팀', [to('dubu', { teamId: 'team' })], 'dubu'],
+    ['한 채널만 다른 에이전트', [to('dubu'), to('other', peer('channel', 'town'))], 'other'], ['묶임 없음', [], 'main']])
+    it(`묶임이 ${name}: 오픈클로가 고른 에이전트로 답한다`, {}, async (v) => { v.config.bindings = bindings; assert.equal((await v.ask(HUMAN, '@dubu 안녕', opts)).answer.message, '안녕하세요'); assert.equal(v.calls[0].agentId, agent); });
+  it('이벤트에 팀·채널 종류가 빠져도 채널을 조회해 고른다', { channel: { type: 'P', team_id: 'team' } }, async (v) => {
+    v.config.bindings = [to('dubu', { teamId: 'team' }), to('other', peer('group', 'secret'))]; await v.ask(HUMAN, '@dubu 안녕', { type: null, team: null }); assert.equal(v.calls[0].agentId, 'dubu');
+    v.config.bindings.push(to('third', peer('group', 'town'))); await v.ask(HUMAN, '@dubu 안녕', { type: null, team: null }); assert.equal(v.calls[1].agentId, 'third');
+  });
+  it('어떤 채널인지 끝내 모르면 모델을 안 부르고 안내만', {}, async (v) => { const say = v.ask(HUMAN, '@dubu 안녕', { type: '' }); assert.match((await say).answer.message, /양육자가 부를 때만/); assert.equal(v.calls.length, 0); });
+  for (const [name, route] of [['못 고름', () => { throw new Error('에이전트를 골라야 함'); }], ['빈 값', () => ({})]])
+    it(`맡을 에이전트를 모르면(${name}) 모델을 안 부르고 안내만`, { route }, async (v) => { assert.match((await v.ask(HUMAN, '@dubu 안녕')).answer.message, /양육자가 부를 때만/); assert.equal(v.calls.length, 0); });
   it('답에서 @를 빼고, NO_REPLY 는 올리지 않는다', { reply: (p) => (/조용/.test(p.messages[0].content) ? 'NO_REPLY' : '@keeper ＠all 안녕') }, async (v) => {
     assert.equal((await v.ask(HUMAN, '@dubu 안녕')).answer.message, 'keeper all 안녕'); v.say(HUMAN, '@dubu 조용'); await until(() => v.calls.length === 2); assert.ok(await v.quiet());
   });
@@ -100,10 +121,10 @@ describe('이웃 대화', { concurrency: 8 }, () => {
   it('제미나이 CLI 를 쓰는 봇은 모델을 안 부르고 안내만 (양육자와 한 줄을 쓴다)', { config: { agents: { defaults: { models: { 'google/*': { agentRuntime: { id: 'google-gemini-cli' } } } } } } }, async (v) => {
     assert.match((await v.ask(HUMAN, '@dubu 안녕')).answer.message, /양육자가 부를 때만/); assert.equal(v.calls.length, 0);
   });
-  it('플러그인을 켠 작업 범위가 닫힌 뒤에도 답한다 (오픈클로가 설정을 다시 읽은 뒤)', { start: ({ signal, currentConfig, log, complete }) => {
+  it('플러그인을 켠 작업 범위가 닫힌 뒤에도 답한다 (오픈클로가 설정을 다시 읽은 뒤)', { start: ({ signal, currentConfig, log, complete, route }) => {
     const scope = new AsyncLocalStorage(), detached = AsyncLocalStorage.snapshot(), at = { closed: false }; let service, status;
     plugin.register({ pluginConfig: { accounts: { [ACCT]: {} } }, logger: { warn: log }, registerService: (s) => { service = s; }, registerGatewayMethod: (_, f) => { status = f; },
-      runtime: { config: { current: currentConfig }, llm: { complete: async (p) => { if (scope.getStore()?.closed) throw new Error('Async work scope is closed'); return complete(p); } } } });
+      runtime: { config: { current: currentConfig }, channel: { routing: { resolveAgentRoute: route } }, llm: { complete: async (p) => { if (scope.getStore()?.closed) throw new Error('Async work scope is closed'); return complete(p); } } } });
     scope.run(at, () => service.start({ scheduler: { signal, schedule: ({ run }) => detached(() => setTimeout(run, 0)) } })); at.closed = true;
     return { status: () => { let s; status({ respond: (_, all) => { s = all[ACCT]; } }); return s; } };
   } }, async (v) => { assert.equal((await v.ask(HUMAN, '@dubu 안녕')).answer.message, '안녕하세요'); });
