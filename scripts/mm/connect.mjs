@@ -149,17 +149,34 @@ log('계정 이름', ACCOUNT);
 const asleep = base.enabled === false ? [...Object.entries(base.accounts ?? {}).filter(([n, a]) => n !== ACCOUNT && a?.enabled !== false).map(([n]) => n),
   ...(base.baseUrl && ACCOUNT !== 'default' && !Object.keys(base.accounts ?? {}).some((n) => accountKey(n) === 'default') ? ['default'] : [])] : [];
 if (asleep.length) finish({ ok: false, account: ACCOUNT, guard: false, error: `매터모스트 채널이 꺼져 있는데, 켜면 다른 계정도 같이 켜져: ${asleep.join(', ')}. 아무것도 안 바꿨어. 양육자에게 보여 주고 채널을 켜거나 그 계정을 끈 뒤 다시 해 줘.` });
-// 같은 봇이 이 서버에 다른 이름으로도 붙어 있나. 옛 이름(village·mm-<agentId> 등)이 온전히 내 것이면 아래에서 새 이름으로 옮긴다 — 두 번 붙어 답이 두 번 나가지 않게.
-// 옮길 수 없는 계정(주소를 다르게 적음·일부만 나한테 묶임·계정 칸 없이 바로 적음·같은 봇인데 다른 에이전트에 묶임·누구인지 모름)이 있으면 아무것도 바꾸기 전에 멈춘다. 지우거나 끄는 건 양육자가 정한다
-const joining = { url, bot: await makeWhois()({ url, token }) }, twin = twins(village, { agent: args.agent, joining });
+// 같은 봇이 이 서버에 다른 이름으로도 붙어 있나. 옛 이름(village·mm-<agentId> 등)이 같은 봇이고 온전히 내 것이면 아래에서 새 이름으로 옮긴다 — 두 번 붙어 답이 두 번 나가지 않게.
+// 옮길 수 없는 계정(다른 봇·주소를 다르게 적음·일부만 나한테 묶임·계정 칸 없이 바로 적음·같은 봇인데 다른 에이전트에 묶임·누구인지 모름)이 있으면 아무것도 바꾸기 전에 멈춘다. 지우거나 끄는 건 양육자가 정한다
+const whois = makeWhois(), joining = { url, bot: await whois({ url, token }) }, twin = twins(village, { agent: args.agent, joining });
 const binds = getJson('bindings') || [], known = base.accounts ?? {};
 const mineOnly = (k) => {
   const at = binds.filter((b) => b?.match?.channel === 'mattermost' && b.match.accountId === k);
   return at.length ? at.every((b) => b.agentId === args.agent && Object.keys(b.match).length === 2) : k === 'village';
 };
-const oldAccounts = (twin?.movable ?? []).filter((k) => known[k]?.baseUrl === url && mineOnly(k));
+// 지울 칸이 누구 것인지는 파일에 적힌 토큰으로 서버에 직접 묻는다 — 게이트웨이는 방금 바뀐 토큰을 아직 모를 수 있다. 가려 둔 토큰(SecretRef·${...})은 게이트웨이만 풀 수 있어서 그 답을 쓴다
+const cfgPath = oc(['config', 'file']).trim().split('\n').pop();
+let written = {}; try { written = JSON.parse(fs.readFileSync(cfgPath, 'utf8')).channels?.mattermost ?? {}; } catch {}
+const probed = (k) => village.all.find((a) => a.name === k)?.bot;
+const ownerOf = async (k) => {
+  if (typeof (known[k].botToken ?? base.botToken) !== 'string') return probed(k);
+  const token = written.accounts?.[k]?.botToken ?? written.botToken;
+  return typeof token !== 'string' ? undefined : token.includes('${') ? probed(k) : whois({ url, token });
+};
+const asked = new Map();
+for (const k of (twin?.movable ?? []).filter((n) => known[n]?.baseUrl === url && mineOnly(n))) asked.set(k, await ownerOf(k));
+const botOf = (k) => (asked.has(k) ? asked.get(k) : probed(k));
+const oldAccounts = [...asked.keys()].filter((k) => joining.bot && asked.get(k) === joining.bot);
 const stuck = (twin?.accounts ?? []).filter((k) => !oldAccounts.includes(k));
-if (stuck.length) finish({ ok: false, account: ACCOUNT, guard: false, error: twinError({ others: stuck.filter((k) => !twin.unknown.includes(k)), unknown: twin.unknown }), accounts: stuck, unknown: twin.unknown });
+if (stuck.length) {
+  const unknown = stuck.filter((k) => !joining.bot || !botOf(k)), sure = stuck.filter((k) => !unknown.includes(k));
+  const error = joining.bot ? twinError({ others: sure.filter((k) => botOf(k) === joining.bot), strangers: sure.filter((k) => botOf(k) !== joining.bot), unknown })
+    : `지금 붙이는 봇이 누구인지 매터모스트에 못 물어서, 이미 있는 계정이 이 봇 것인지 몰라: ${stuck.join(', ')}. ${envPath}의 주소·토큰이 맞는지 보고 다시 해 줘.`;
+  finish({ ok: false, account: ACCOUNT, guard: false, error: `${error} 아무것도 안 바꿨어.`, accounts: stuck, unknown });
+}
 
 // 같은 이름 계정이 이미 다른 매터모스트 사용자로 붙어 있으면 덮어쓰지 않는다 — 남의 봇 연결을 끊는 사고 막기 (12/21). 누구인지는 오픈클로가 그 계정으로 들어가 본 결과로 본다. 바꾸려면 --replace
 if ((village.own || village.mine) && !args.replace) {
@@ -185,7 +202,6 @@ if (!installed) {
 } else log('플러그인 이미 있음');
 
 // 2) 설정 — 백업 후 한 번에 검증해서 쓰기(배열은 통째로 바뀌니 기존 값에 덧붙인다)
-const cfgPath = oc(['config', 'file']).trim().split('\n').pop();
 const backup = `${cfgPath}.bak-nodak-mm-${Date.now()}`;
 fs.copyFileSync(cfgPath, backup);
 log('설정 백업', backup);

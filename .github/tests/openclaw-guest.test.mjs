@@ -97,6 +97,13 @@ describe('이웃 대화', { concurrency: 8 }, () => {
       mm.accounts.old = { baseUrl, groupPolicy: 'open', ...rest }; v.config.bindings.push({ agentId: 'other', match: { channel: 'mattermost', accountId: 'old' } });
       assert.deepEqual(await seen(v), want); assert.ok(!JSON.stringify([await v.ear.status(), v.logs]).includes(rest.botToken));
     });
+  for (const agentId of ['dubu', 'other']) it(`켠 뒤에 다른 서버의 계정이 생김(${agentId} 에 묶임): 누구인지 읽히면 닫힘 그대로다`, {}, async (v) => {
+    const asked = [], far = http.createServer((q, s) => { asked.push(q.headers.authorization); s.writeHead(200, { 'content-type': 'application/json' }); s.end(JSON.stringify({ id: uid('elsewhere'), username: 'dubu' })); }); await new Promise((r) => far.listen(0, '127.0.0.1', r));
+    try {
+      v.config.channels.mattermost.accounts.far = { baseUrl: `http://127.0.0.1:${far.address().port}`, botToken: 'FAR', groupPolicy: 'open' }; v.config.bindings.push({ agentId, match: { channel: 'mattermost', accountId: 'far' } });
+      assert.deepEqual(await seen(v), [true, [], []]); assert.deepEqual(asked, ['Bearer FAR']);
+    } finally { far.closeAllConnections(); far.close(); }
+  });
   it('묻는 사이에 계정이 생기면 닫혔다고 하지 않는다', {}, async (v) => {
     const mm = v.config.channels.mattermost, asking = v.ear.status(); mm.accounts.old = { baseUrl: mm.accounts[ACCT].baseUrl, botToken: 'SECOND', groupPolicy: 'open' }; v.config.bindings.push({ agentId: 'other', match: { channel: 'mattermost', accountId: 'old' } });
     assert.equal((await asking).closed, false); assert.deepEqual(await seen(v), [false, ['old'], []]);
