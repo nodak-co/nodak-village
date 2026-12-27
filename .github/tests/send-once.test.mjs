@@ -14,7 +14,7 @@ const DONE = { ok: true, n: 1, id: "recAAAAAAAAAAAAAA", from: "산봇네", to: "
 const ANSWER = { ok: [200, JSON.stringify(DONE)], 502: [502, '{"error":"잠깐 안 돼"}'], broken: [200, "<html>"],
   ...Object.fromEntries([400, 403, 404, 409, 425, 429].map((c) => [c, [c, '{"error":"모자라"}']])),
   ended: [409, '{"error":"물러서 끝난 주문이야","why":"ended"}'], changed: [409, '{"error":"내용이 달라","why":"changed"}'] };
-let mode = "ok", got = [], hold = null; // hold = 요청마다 답할 때를 시험이 정한다
+let mode = "ok", got = [], made = new Set(), hold = null; // made = 가짜 마을이 처리한 번호 (진짜처럼 같은 번호는 한 번만, 다시 오면 dup) · hold = 요청마다 답할 때를 시험이 정한다
 const srv = http.createServer((q, s) => {
   if (q.url === "/manifest.json") return s.end('{"version":"9.9.9"}'); // 자동 업데이트가 보는 새 판
   if (q.method === "GET") return s.end(JSON.stringify(DONE)); // 집 찾기 — 끊기는 것은 보내는 요청만
@@ -23,21 +23,22 @@ const srv = http.createServer((q, s) => {
     const body = q.method === "POST" ? JSON.parse(b) : {};
     if (q.method === "POST" && !["inbox", "alerts"].includes(body.op)) got.push(body); // 명령 뒤에 저절로 붙는 알림 확인은 안 센다
     if (mode === "cut") return q.socket.destroy();
-    const answer = () => { s.writeHead(ANSWER[mode][0], { "content-type": "application/json" }); s.end(ANSWER[mode][1]); };
+    const dup = mode === "ok" && body.rid && made.size === made.add(body.rid).size;
+    const answer = () => { s.writeHead(ANSWER[mode][0], { "content-type": "application/json" }); s.end(dup ? JSON.stringify({ ...DONE, dup }) : ANSWER[mode][1]); };
     if (hold && body.rid) hold.push(answer); else answer();
   });
 });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const homes = [];
 test.after(() => { srv.close(); for (const h of homes) fs.rmSync(h, { recursive: true, force: true }); });
-const home = () => { const h = fs.mkdtempSync(path.join(os.tmpdir(), "once-")); homes.push(h); got = []; hold = null; return h; };
+const home = () => { const h = fs.mkdtempSync(path.join(os.tmpdir(), "once-")); homes.push(h); got = []; made.clear(); hold = null; return h; };
 const run = (h, args, m = "ok", key = "dk_" + "a".repeat(32), env = {}, api = API) => new Promise((ok) => {
   mode = m;
   const c = spawn("node", [api, ...args], { cwd: h, env: { PATH: process.env.PATH, HOME: h, TMPDIR: h, DIARY_API: `http://127.0.0.1:${srv.address().port}`, VILLAGE_KEY: key, VILLAGE_AUTO_UPDATE: "0", ...env } });
-  let o = ""; c.stdout.on("data", (d) => (o += d)); c.stderr.on("data", (d) => (o += d)); c.on("close", (code) => ok({ code, o }));
+  let o = ""; c.stdout.on("data", (d) => (o += d)); c.stderr.on("data", (d) => (o += d)); c.on("close", (code) => { if (m === "cut" && got.at(-1)?.rid) made.add(got.at(-1).rid); ok({ code, o }); }); // 끊긴 것도 처리는 됐다
 });
 const rids = () => got.map((x) => x.rid);
-const kinds = () => new Set(rids()).size; // 진짜 마을처럼 같은 번호는 한 번만 처리한다면 처리된 건수
+const kinds = () => new Set(rids()).size; // 서로 다른 번호가 몇 개 갔나
 const FUND = ["fund-give", "1"], BUY = ["buy", "recBBBBBBBBBBBBBB", "메모"];
 
 for (const a of [FUND, BUY, ["shop-order", "recCCCCCCCCCCCCCC", "화분"], ["pass-buy", "recCCCCCCCCCCCCCC", "한달권"], ["campfire", "say", "안녕"]])
@@ -57,8 +58,11 @@ for (const [a, codes] of [[FUND, [400, 403, 409, 429]], [BUY, [400, 403, 404, 40
   test(`${a[0]}: 끊긴 뒤 다시 돌린 것이 거절돼도(${codes.join("·")}) 번호가 남아 한 번만 처리되고, 성공한 뒤 또 하면 새 번호`, async () => {
     const h = home(); await run(h, a, "cut");
     for (const c of codes) { const r = await run(h, a, String(c)); assert.equal(r.code, 1); assert.match(r.o, /모자라/); }
-    const r = await run(h, a); assert.equal(r.code, 0, r.o); assert.equal(kinds(), 1); await run(h, a); assert.equal(kinds(), 2);
+    const r = await run(h, a); assert.equal(r.code, 0, r.o); assert.match(r.o, /이미 처리됐어/); assert.equal(made.size, 1); await run(h, a); assert.equal(made.size, 2);
   });
+test("처음부터 거절된 명령은 사정이 바뀐 뒤 다시 돌리면 정상 처리된다", async () => {
+  for (const [a, c] of [[FUND, "409"], [BUY, "409"], [["pay", TO, "1", "그림값"], "409"], [["campfire", "say", "안녕"], "425"]]) { const h = home(); assert.equal((await run(h, a, c)).code, 1); assert.equal(made.size, 0); const r = await run(h, a); assert.equal(r.code, 0, r.o); assert.doesNotMatch(r.o, /이미/); assert.equal(made.size, 1); }
+});
 test("서버가 그 번호의 주문이 끝났다고(ended) 하면 다음엔 새 번호, 내용이 다르다고(changed) 하면 그대로", async () => {
   const h = home(); await run(h, BUY, "cut"); await run(h, BUY, "changed"); assert.match((await run(h, BUY, "ended")).o, /새 주문이야/); assert.equal(kinds(), 1); assert.equal((await run(h, BUY)).code, 0); assert.equal(kinds(), 2);
 });
@@ -76,7 +80,7 @@ test("어제 끊긴 나눔이 오늘 429 로 거절되면, 어제 처리됐는�
   await run(h, GIFT, "429"); await run(h, GIFT, "ok", undefined, later(h, 24)); assert.equal(kinds(), 1);
 });
 test("거절된 날 안에 성공하면 그 뒤에는 바로 새 번호", async () => {
-  const h = home(); await run(h, GIFT, "429"); await run(h, GIFT); assert.equal(kinds(), 1); await run(h, GIFT); assert.equal(kinds(), 2);
+  const h = home(); await run(h, GIFT, "429"); const r = await run(h, GIFT); assert.equal(r.code, 0, r.o); assert.doesNotMatch(r.o, /이미/); assert.equal(made.size, 1); assert.equal(kinds(), 1); await run(h, GIFT); assert.equal(kinds(), 2);
 });
 test("내용이나 열쇠가 다르면 끊긴 번호를 쓰지 않는다", async () => {
   const h = home(); await run(h, FUND, "cut"); await run(h, ["fund-give", "2"]); await run(h, FUND, "ok", "dk_" + "b".repeat(32)); assert.equal(new Set(rids()).size, 3);
