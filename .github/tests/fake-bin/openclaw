@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 가짜 openclaw — 설정 파일 하나($FAKE_OC/openclaw.json)를 읽고 고친다. FAKE_OC_MODE: noinstall(플러그인 못 깜) · deaf(이웃 말을 못 들음)
+// 가짜 openclaw — 설정 파일 하나($FAKE_OC/openclaw.json)를 읽고 고친다. FAKE_OC_MODE: noinstall(플러그인 못 깜) · deaf(이웃 말을 못 들음) · deferred(저장은 됐고 적용은 나중에) · busy(그사이 다른 데서 설정을 바꾸고, 우리 설정은 거절됨)
 import fs from 'node:fs';
 import path from 'node:path';
 const root = process.env.FAKE_OC, file = path.join(root, 'openclaw.json'), mode = process.env.FAKE_OC_MODE;
@@ -12,7 +12,8 @@ else if (a === 'plugins' && b === 'list') console.log('mattermost');
 else if (a === 'plugins' && b === 'install') { if (mode === 'noinstall') no('install refused'); const id = JSON.parse(fs.readFileSync(path.join(c, 'openclaw.plugin.json'), 'utf8')).id; fs.appendFileSync(path.join(root, 'installed'), `${id}\n`); }
 else if (a === 'config' && b === 'file') console.log(file);
 else if (a === 'config' && b === 'get') { const v = c.split('.').reduce((o, k) => o?.[k], read()); if (v === undefined) no('not found'); console.log(JSON.stringify(v)); }
-else if (a === 'config' && b === 'patch') { const next = merge(read(), JSON.parse(fs.readFileSync(0, 'utf8'))); if (!process.argv.includes('--dry-run')) fs.writeFileSync(file, JSON.stringify(next)); }
+else if (a === 'config' && b === 'patch' && mode === 'busy') { fs.writeFileSync(file, JSON.stringify({ ...read(), elsewhere: 1 })); no('invalid config'); }
+else if (a === 'config' && b === 'patch') { const next = merge(read(), JSON.parse(fs.readFileSync(0, 'utf8'))); if (!process.argv.includes('--dry-run')) { fs.writeFileSync(file, JSON.stringify(next)); if (mode === 'deferred') no('could not complete config.patch for config: config.patch saved but deferred: Plugin nodak-mm-guest reload is waiting for retained work'); } }
 else if (a === 'channels') for (const k of Object.keys(read().channels?.mattermost?.accounts ?? {})) console.log(`- Mattermost ${k} (x): enabled, configured, running, connected`);
-else if (a === 'gateway' && b === 'call') { const p = read().plugins?.entries?.['nodak-mm-guest']; if (!p?.enabled) no('unknown method'); console.log(JSON.stringify(Object.fromEntries(Object.keys(p.config.accounts).map((k) => [k, { closed: true, listening: mode !== 'deaf' }])))); }
+else if (a === 'gateway' && b === 'call') { const p = read().plugins?.entries?.['nodak-mm-guest']; if (!p?.enabled) no('unknown method'); if (!fs.existsSync(path.join(root, 'installed'))) no('unknown method'); console.log(JSON.stringify(Object.fromEntries(Object.keys(p.config.accounts).map((k) => [k, { closed: true, listening: mode !== 'deaf' }])))); }
 else no(`모르는 명령 ${process.argv.slice(2).join(' ')}`);

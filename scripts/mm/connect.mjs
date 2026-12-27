@@ -10,7 +10,7 @@ import path from 'node:path';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
-import { lockFor, othersIn, doorOf, installGuest, guestPlugins, guestReady } from './guest-guard.mjs';
+import { lockFor, othersIn, doorOf, installGuest, guestPlugins, guestReady, patchConfig } from './guest-guard.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -211,21 +211,16 @@ if (ownerId) {
   const oa = getJson('commands.ownerAllowFrom') || [];
   if (!oa.includes(`mattermost:${ownerId}`)) patch.commands = { ownerAllowFrom: [...oa, `mattermost:${ownerId}`] };
 }
-if (guest) patch.plugins = guestPlugins(getJson, ACCOUNT, prev ? doorOf(prev) : { dmPolicy: 'pairing', groupPolicy: 'open', ...(ownerId ? { allowFrom: [ownerId] } : {}) }, oldAccounts);
-const allow = patch.plugins?.allow ?? getJson('plugins.allow');
+patch.plugins = guestPlugins(getJson, ACCOUNT, prev ? doorOf(prev) : { dmPolicy: 'pairing', groupPolicy: 'open', ...(ownerId ? { allowFrom: [ownerId] } : {}) }, oldAccounts);
+const allow = patch.plugins.allow ?? getJson('plugins.allow');
 if (Array.isArray(allow) && !allow.includes('mattermost')) patch.plugins = { ...patch.plugins, allow: [...allow, 'mattermost'] };
 {
   const mine = (b) => b?.match?.channel === 'mattermost' && [ACCOUNT, ...oldAccounts].includes(b?.match?.accountId);
   patch.bindings = [...binds.filter((b) => !mine(b)), { type: 'route', agentId: args.agent, match: { channel: 'mattermost', accountId: ACCOUNT } }];
 }
 // 한글 이름만 불러 깨우기(--call-name)는 뺐다 — 24기처럼 @아이디 멘션으로만 깬다. 호출 이름 목록은 에이전트 전체(슬랙·텔레그램)가 같이 쓴다 (닿 10/16)
-try {
-  oc(['config', 'patch', '--stdin', '--dry-run'], { input: JSON.stringify(patch) });
-  oc(['config', 'patch', '--stdin'], { input: JSON.stringify(patch) });
-} catch (e) {
-  fs.copyFileSync(backup, cfgPath);
-  finish({ ok: false, error: '설정 검증 실패라 원래대로 되돌렸어', detail: String(e.stderr || e).replace(token, '***').slice(0, 400) });
-}
+const bad = patchConfig(oc, patch);
+if (bad) finish({ ok: false, error: bad.error, detail: bad.detail.replace(token, '***').slice(0, 400), backup });
 log('설정 넣음', privateNet ? '(사설망 허용 켬)' : '');
 
 // 3) 연결 확인 — 게이트웨이가 다시 뜰 때까지 최대 10분

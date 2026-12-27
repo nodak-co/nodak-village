@@ -6,7 +6,7 @@
 // 게이트웨이가 다시 뜨면서 내 턴이 끊길 수 있어서 백그라운드로 돌린다. 결과는 마지막 줄 RESULT {...} 한 줄.
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { PLUGIN, lockFor, othersIn, doorOf, installGuest, guestPlugins, guestReady } from './guest-guard.mjs';
+import { PLUGIN, lockFor, othersIn, doorOf, installGuest, guestPlugins, guestReady, patchConfig } from './guest-guard.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -29,9 +29,8 @@ const cfgPath = oc(['config', 'file']).trim().split('\n').pop();
 const backup = `${cfgPath}.bak-nodak-mm-guard-${Date.now()}`;
 fs.copyFileSync(cfgPath, backup);
 const write = (patch) => {
-  const input = JSON.stringify(patch);
-  try { oc(['config', 'patch', '--stdin', '--dry-run'], { input }); oc(['config', 'patch', '--stdin'], { input }); }
-  catch (e) { fs.copyFileSync(backup, cfgPath); finish({ ok: false, error: '설정 검증 실패라 원래대로 되돌렸어', detail: String(e.stderr || e).slice(0, 400), backup }); }
+  const bad = patchConfig(oc, patch);
+  if (bad) finish({ ok: false, error: bad.error, detail: bad.detail.slice(0, 400), backup });
 };
 
 if (args.off) {
@@ -50,7 +49,7 @@ if (others.length) finish({ ok: false, error: `${ACCOUNT} 허용 명단에 양�
 const installed = installGuest(oc, log);
 write({
   channels: { mattermost: { accounts: { [ACCOUNT]: lockFor(ownerId) } } },
-  ...(installed ? { plugins: guestPlugins(getJson, ACCOUNT, doorOf(current)) } : {}),
+  plugins: guestPlugins(getJson, ACCOUNT, doorOf(current)),
 });
 log('문 닫음 — 양육자만');
 const ready = installed ? await guestReady(oc, ACCOUNT) : { ok: false };

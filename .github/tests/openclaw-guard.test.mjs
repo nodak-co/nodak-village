@@ -89,9 +89,27 @@ describe('이미 붙은 봇 (guard.mjs)', { concurrency: 4 }, () => {
     const off = await b.run('guard.mjs', ['--off']); assert.equal(off.ok, true, off.o);
     assert.deepEqual(b.cfg().channels, was.channels); assert.equal(b.cfg().plugins.entries[GUEST].enabled, false);
   });
-  test('플러그인을 못 깔아도 문은 닫는다', async () => {
-    const b = bot(open()), r = await b.run('guard.mjs', [], 'noinstall');
+  test('플러그인을 못 깔아도 문은 닫고, 다시 켠 뒤에도 처음으로 되돌릴 수 있다', async () => {
+    const b = bot(open()), was = b.cfg(), r = await b.run('guard.mjs', [], 'noinstall');
     assert.equal(r.ok, false, r.o); assert.deepEqual(door(b.account()), LOCKED);
+    assert.equal((await b.run('guard.mjs')).ok, true);
+    assert.equal((await b.run('guard.mjs', ['--off'])).ok, true); assert.deepEqual(b.cfg().channels, was.channels);
+  });
+  for (const script of ['guard.mjs', 'connect.mjs']) test(`${script}: 설정이 거절돼도 그사이 다른 데서 바꾼 설정을 지우지 않는다`, async () => {
+    const b = bot(open()), was = b.cfg(), r = await b.run(script, [], 'busy');
+    assert.equal(r.ok, false, r.o); assert.deepEqual(b.cfg(), { ...was, elsewhere: 1 });
+  });
+  test('이웃 답을 만드는 중이라 적용이 미뤄져도 켜기·끄기가 된다', async () => {
+    const b = bot(open()), was = b.cfg(), on = await b.run('guard.mjs', [], 'deferred'); assert.equal(on.ok, true, on.o);
+    const off = await b.run('guard.mjs', ['--off'], 'deferred'); assert.equal(off.ok, true, off.o); assert.deepEqual(b.cfg().channels, was.channels);
+  });
+  test('옛 계정 이름을 새 이름으로 옮겨도 처음으로 되돌릴 수 있다', async () => {
+    const c = open(), all = c.channels.mattermost.accounts; all['mm-dubu'] = all[ACCT]; delete all[ACCT];
+    c.bindings = [{ type: 'route', agentId: 'dubu', match: { channel: 'mattermost', accountId: 'mm-dubu' } }];
+    const b = bot(c); assert.equal((await b.run('guard.mjs', ['--account', 'mm-dubu'])).ok, true);
+    const r = await b.run('connect.mjs'); assert.equal(r.ok, true, r.o); assert.deepEqual(door(b.account()), LOCKED);
+    assert.equal((await b.run('guard.mjs', ['--off'])).ok, true);
+    assert.deepEqual(door(b.account()), { dmPolicy: 'pairing', groupPolicy: 'open', allowFrom: [OWNER] });
   });
   for (const [name, more, opt] of [['허용 명단에 다른 사람이 있으면', { groupAllowFrom: ['*'] }], ['양육자를 모르면', {}, { owner: '' }]])
     test(`${name} 아무것도 안 바꾼다`, async () => {

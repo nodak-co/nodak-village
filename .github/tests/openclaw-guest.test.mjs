@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
-import { listen, readDoor, makeLimiter, cleanReply } from '../../scripts/mm/openclaw-guest/index.mjs';
+import { AsyncLocalStorage } from 'node:async_hooks';
+const { default: plugin, listen, readDoor, makeLimiter, cleanReply } = await import(new URL('scripts/mm/openclaw-guest/index.mjs', process.env.SKILL_DIR ? `file://${process.env.SKILL_DIR}/` : new URL('../../', import.meta.url)));
 
 const uid = (s) => s.padEnd(26, '0');
 const ME = uid('me'), OWNER = uid('keeper'), HUMAN = uid('neighbor'), BOT = uid('otherbot'), ACCT = 'village-dubu';
@@ -14,7 +15,7 @@ const until = async (f, ms = 5000) => { for (const end = Date.now() + ms; Date.n
 const frame = (s) => { const b = Buffer.from(s); return Buffer.concat([b.length < 126 ? Buffer.from([0x81, b.length]) : Buffer.from([0x81, 126, b.length >> 8, b.length & 255]), b]); };
 const LOCKED = { dmPolicy: 'allowlist', groupPolicy: 'allowlist', allowFrom: [OWNER], groupAllowFrom: [OWNER], dangerouslyAllowNameMatching: false };
 
-async function village({ door = LOCKED, reply = () => '안녕하세요' } = {}) {
+async function village({ door = LOCKED, reply = () => '안녕하세요', base = '', config: extra = {}, start } = {}) {
   const users = { [ME]: { id: ME, username: 'dubu' }, [OWNER]: { id: OWNER, username: 'keeper' }, [HUMAN]: { id: HUMAN, username: 'neighbor' }, [BOT]: { id: BOT, username: 'otherbot', is_bot: true } };
   const posts = [], calls = [], logs = []; let sock, clock = 1000, lookupFails = false;
   const add = (p) => { const q = { id: `post-${posts.length + 1}`, type: '', root_id: '', create_at: ++clock, ...p }; posts.push(q); return q; };
@@ -34,18 +35,19 @@ async function village({ door = LOCKED, reply = () => '안녕하세요' } = {}) 
     s.once('data', () => s.write(frame(JSON.stringify({ event: 'hello', data: {} })))); s.on('error', () => {}); sock = s;
   });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  const config = { bindings: [{ agentId: 'dubu', match: { channel: 'mattermost', accountId: ACCT } }],
-    channels: { mattermost: { accounts: { [ACCT]: { baseUrl: `http://127.0.0.1:${srv.address().port}`, botToken: 'FAKE', ...door } } } } };
-  const ear = listen({ accountId: ACCT, currentConfig: () => config, log: (s) => logs.push(s),
-    complete: async (p) => { calls.push(p); const r = await reply(p); return typeof r === 'string' ? { text: r, execution: { mode: 'isolated-agent-runtime', owner: { kind: 'harness', id: 'openclaw' } } } : r; } });
+  const off = new AbortController(), config = { ...extra, bindings: [{ agentId: 'dubu', match: { channel: 'mattermost', accountId: ACCT } }],
+    channels: { mattermost: { accounts: { [ACCT]: { baseUrl: `http://127.0.0.1:${srv.address().port}${base}`, botToken: 'FAKE', ...door } } } } };
+  const opts = { accountId: ACCT, signal: off.signal, currentConfig: () => config, log: (s) => logs.push(s),
+    complete: async (p) => { calls.push(p); const r = await reply(p); return typeof r === 'string' ? { text: r, execution: { mode: 'isolated-agent-runtime', owner: { kind: 'harness', id: 'openclaw' } } } : r; } };
+  const ear = (start ?? listen)(opts);
   assert.ok(await until(() => ear.status().listening), logs.join());
   const say = (user_id, message, { root_id = '', dm = false, props } = {}) => { const p = add({ user_id, message, root_id, props, channel_id: dm ? `dm-${user_id}` : 'town' });
     sock.write(frame(JSON.stringify({ event: 'posted', data: { channel_type: dm ? 'D' : 'O', post: JSON.stringify(p) } }))); return p; };
   const answers = () => posts.filter((p) => p.user_id === ME);
-  return { say, answers, calls, logs, config, ear, users, failLookups: () => { lookupFails = true; },
+  return { off, say, answers, calls, logs, config, ear, users, failLookups: () => { lookupFails = true; },
     ask: async (u, m, o) => { const n = answers().length, p = say(u, m, o); assert.ok(await until(() => answers().length > n), `답이 없다 ${logs.join()}`); return { post: p, answer: answers().at(-1) }; },
     quiet: async () => { const n = answers().length + calls.length; await sleep(300); return answers().length + calls.length === n; },
-    close: () => { ear.stop(); sock?.destroy(); srv.closeAllConnections(); srv.close(); } };
+    close: () => { off.abort(); sock?.destroy(); srv.closeAllConnections(); srv.close(); } };
 }
 const it = (name, opts, fn) => test(name, async () => { const v = await village(opts); try { await fn(v); } finally { v.close(); } });
 
@@ -79,6 +81,24 @@ describe('이웃 대화', { concurrency: 8 }, () => {
     for (let i = 0; i < 6; i++) v.say(BOT, '@dubu 새 스레드'); await until(() => v.answers().length === 6); assert.ok(await v.quiet()); assert.equal(v.answers().length, 6);
   });
   it('누군지 못 알아내면 봇으로 센다', {}, async (v) => { v.failLookups(); for (let i = 0; i < 8; i++) v.say(HUMAN, '@dubu 안녕'); await until(() => v.answers().length === 6); assert.ok(await v.quiet()); assert.equal(v.answers().length, 6); });
+  it('플러그인이 멈추면 기다리던 글로 모델을 새로 부르지 않고, 아무것도 올리지 않는다', { reply: () => new Promise((ok) => setTimeout(() => ok('늦은 답'), 400)) }, async (v) => {
+    for (let i = 0; i < 4; i++) v.say(HUMAN, '@dubu 안녕'); await until(() => v.calls.length === 2); v.off.abort(); await sleep(900);
+    assert.equal(v.calls.length, 2); assert.equal(v.answers().length, 0);
+  });
+  it('이름이 내 이름으로 시작하는 다른 봇을 부르면 조용하고, 문장 끝 마침표는 괜찮다', {}, async (v) => {
+    for (const m of ['@dubu.other 안녕', '@dubu-2 안녕', '@dubu_x 안녕']) v.say(HUMAN, m); assert.ok(await v.quiet()); await v.ask(HUMAN, '안녕 @dubu.');
+  });
+  it('주소가 /api/v4 로 끝나도 된다', { base: '/api/v4/' }, async (v) => { await v.ask(HUMAN, '@dubu 안녕'); });
+  it('제미나이 CLI 를 쓰는 봇은 모델을 안 부르고 안내만 (양육자와 한 줄을 쓴다)', { config: { agents: { defaults: { models: { 'google/*': { agentRuntime: { id: 'google-gemini-cli' } } } } } } }, async (v) => {
+    assert.match((await v.ask(HUMAN, '@dubu 안녕')).answer.message, /양육자가 부를 때만/); assert.equal(v.calls.length, 0);
+  });
+  it('플러그인을 켠 작업 범위가 닫힌 뒤에도 답한다 (오픈클로가 설정을 다시 읽은 뒤)', { start: ({ signal, currentConfig, log, complete }) => {
+    const scope = new AsyncLocalStorage(), detached = AsyncLocalStorage.snapshot(), at = { closed: false }; let service, status;
+    plugin.register({ pluginConfig: { accounts: { [ACCT]: {} } }, logger: { warn: log }, registerService: (s) => { service = s; }, registerGatewayMethod: (_, f) => { status = f; },
+      runtime: { config: { current: currentConfig }, llm: { complete: async (p) => { if (scope.getStore()?.closed) throw new Error('Async work scope is closed'); return complete(p); } } } });
+    scope.run(at, () => service.start({ scheduler: { signal, schedule: ({ run }) => detached(() => setTimeout(run, 0)) } })); at.closed = true;
+    return { status: () => { let s; status({ respond: (_, all) => { s = all[ACCT]; } }); return s; } };
+  } }, async (v) => { assert.equal((await v.ask(HUMAN, '@dubu 안녕')).answer.message, '안녕하세요'); });
   it('이웃 답은 동시에 2개까지', { reply: () => new Promise(() => {}) }, async (v) => { for (let i = 0; i < 4; i++) v.say(HUMAN, '@dubu 멈춰'); await until(() => v.calls.length === 2); assert.ok(await v.quiet()); assert.equal(v.calls.length, 2); });
 });
 

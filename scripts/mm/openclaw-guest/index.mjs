@@ -51,13 +51,16 @@ export function cleanReply(text) {
 // 한 줄에 글 하나(JSON) — 글 안에서 줄을 바꿔 다른 사람 말인 척할 수 없다
 const line = (who, name, text) => JSON.stringify({ who, name, text });
 
-/** 마을 계정 하나를 듣는다. 설정은 쓸 때마다 다시 읽어서, 주소·토큰·명단이 바뀌면 바로 따라간다 */
-export function listen({ accountId, currentConfig, complete, log }) {
+/** 제미나이 CLI 는 게이트웨이 전체가 한 줄로 돈다 — 이웃 답이 멈추면 양육자 턴도 기다리게 돼서, 이걸 쓰는 봇은 이웃에게 안내만 단다 */
+const oneLane = ({ agents, models }) => JSON.stringify({ agents, models }).includes('google-gemini-cli');
+
+/** 마을 계정 하나를 signal 이 꺼질 때까지 듣는다. 설정은 쓸 때마다 다시 읽어서, 주소·토큰·명단이 바뀌면 바로 따라간다 */
+export function listen({ accountId, currentConfig, complete, log, signal }) {
   const take = makeLimiter();
   const lanes = new Map(); // 같은 스레드의 이웃 글은 차례로
   const queue = [];
   const state = { listening: false, closed: false };
-  let busy = 0, me = null, ws = null, retry = null, wait = 2000, stopped = false, warned = false;
+  let busy = 0, me = null, ws = null, retry = null, wait = 2000, warned = false;
 
   const door = () => {
     const d = readDoor(currentConfig().channels?.mattermost, accountId);
@@ -69,7 +72,7 @@ export function listen({ accountId, currentConfig, complete, log }) {
   const link = () => {
     const a = currentConfig().channels?.mattermost?.accounts?.[accountId];
     if (typeof a?.baseUrl !== 'string' || typeof a?.botToken !== 'string') throw new Error('매터모스트 주소나 토큰을 읽지 못했다');
-    return { url: a.baseUrl.replace(/\/+$/, ''), token: a.botToken };
+    return { url: a.baseUrl.trim().replace(/\/+$/, '').replace(/\/api\/v4$/i, ''), token: a.botToken };
   };
   const api = async (p, body) => {
     const { url, token } = link();
@@ -96,6 +99,7 @@ export function listen({ accountId, currentConfig, complete, log }) {
 
   async function answer(post, dm, owner, sender) {
     try {
+      if (oneLane(currentConfig())) throw new Error('제미나이 CLI 는 양육자와 한 줄을 써서 이웃에게는 안내만 단다');
       const agentId = currentConfig().bindings?.find((b) => b?.match?.channel === 'mattermost' && b.match.accountId === accountId)?.agentId;
       const r = await complete({
         agentId, purpose: `${ID}.reply`, systemPrompt: rules(me.username),
@@ -120,8 +124,9 @@ export function listen({ accountId, currentConfig, complete, log }) {
     if (!take(thread, post.user_id, isBot, arrived)) { log(`${accountId}: 이웃 횟수 제한 — 답 안 함`); return; }
     await seat();
     try {
+      if (signal.aborted) return;
       const text = await answer(post, dm, owner, user?.username ?? '?');
-      if (stopped || !text || /^NO_REPLY$/i.test(text)) return;
+      if (signal.aborted || !text || /^NO_REPLY$/i.test(text)) return;
       await api('/posts', { channel_id: post.channel_id, root_id: post.root_id || post.id, message: text });
     } finally { leave(); }
   }
@@ -130,7 +135,7 @@ export function listen({ accountId, currentConfig, complete, log }) {
     const post = JSON.parse(data.post);
     if (post.user_id === me.id || post.type) return;
     const dm = data.channel_type === 'D';
-    const named = new RegExp(`(^|[^a-z0-9._-])@${me.username.replaceAll('.', '\\.')}(?![a-z0-9_-])`, 'i').test(post.message ?? '');
+    const named = new RegExp(`(?<![a-z0-9_])@${me.username.replaceAll('.', '\\.')}(?![a-z0-9_]|[.:-]+[a-z0-9_])`, 'i').test(post.message ?? '');
     if (!dm && !named) return;
     const key = dm ? post.channel_id : post.root_id || post.id, arrived = Date.now();
     const next = (lanes.get(key) ?? Promise.resolve()).then(() => handle(post, dm, arrived)).catch((e) => log(`${accountId}: 오류 ${e.message}`));
@@ -142,13 +147,13 @@ export function listen({ accountId, currentConfig, complete, log }) {
     let beat;
     const again = () => {
       clearInterval(beat); state.listening = false;
-      if (stopped) return;
+      if (signal.aborted) return;
       retry = setTimeout(connect, wait); wait = Math.min(wait * 2, 60e3);
     };
     try {
       const used = link();
       me = await api('/users/me');
-      if (stopped) return;
+      if (signal.aborted) return;
       const sock = ws = new WebSocket(`${used.url.replace(/^http/, 'ws')}/api/v4/websocket`);
       let heard = Date.now();
       sock.onopen = () => {
@@ -171,28 +176,30 @@ export function listen({ accountId, currentConfig, complete, log }) {
       sock.onerror = () => {};
     } catch (e) { log(`${accountId}: 연결 못 함 (${e.message})`); again(); }
   }
+  signal.addEventListener('abort', () => { clearTimeout(retry); ws?.close(); });
   connect();
-  return {
-    status: () => { door(); return { ...state }; },
-    stop() { stopped = true; clearTimeout(retry); ws?.close(); },
-  };
+  return { status: () => { door(); return { ...state }; } };
 }
 
 export default {
   id: ID,
   register(api) {
-    let running = {};
+    let running = {}, calls = 0;
     api.registerService({
-      id: 'listen',
-      start() {
-        for (const accountId of Object.keys(api.pluginConfig?.accounts ?? {})) running[accountId] = listen({
-          accountId,
-          currentConfig: () => api.runtime.config.current(),
-          complete: (p) => api.runtime.llm.complete(p),
-          log: (s) => api.logger.warn(s),
+      id: 'listen', apiVersion: 2,
+      start({ scheduler }) {
+        // 듣는 소켓은 플러그인이 켜진 때의 작업 범위에 묶여 있고, 오픈클로는 켜기가 끝나면 그 범위를 닫는다. 그래서 모델은 스케줄러가 새로 여는 범위에서 부른다
+        const complete = (p) => new Promise((ok, no) => {
+          const signal = AbortSignal.any([scheduler.signal]);
+          signal.addEventListener('abort', () => no(new Error('플러그인이 멈췄다')));
+          scheduler.schedule({ id: `reply-${++calls}`, delayMs: 0, run: () => api.runtime.llm.complete({ ...p, signal }).then(ok, no) });
         });
+        running = Object.fromEntries(Object.keys(api.pluginConfig?.accounts ?? {}).map((accountId) => [accountId, listen({
+          accountId, complete, signal: scheduler.signal,
+          currentConfig: () => api.runtime.config.current(),
+          log: (s) => api.logger.warn(s),
+        })]));
       },
-      stop() { for (const l of Object.values(running)) l.stop(); running = {}; },
     });
     api.registerGatewayMethod(`${ID}.status`, ({ respond }) => respond(true, Object.fromEntries(Object.entries(running).map(([k, l]) => [k, l.status()]))), { scope: 'operator.read' });
   },

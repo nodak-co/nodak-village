@@ -31,9 +31,26 @@ export function installGuest(oc, log) {
   } catch (e) { log('이웃 대화 플러그인을 못 깔았어 —', String(e.stderr || e).trim().slice(-300)); return false; }
 }
 
-/** plugins 칸에 더할 것. before 는 처음 잠글 때 값만 남긴다. drop = 지울 옛 계정 이름 */
+/** 설정을 검사한 뒤 넣는다. 실패해도 백업 파일로 덮지 않는다 — 그사이 다른 데서 바꾼 설정까지 사라진다 */
+export function patchConfig(oc, patch) {
+  const input = JSON.stringify(patch);
+  let step = '설정 검증 실패라 안 바꿨어';
+  try {
+    oc(['config', 'patch', '--stdin', '--dry-run'], { input });
+    step = '설정을 넣다가 오류가 났어. 바뀌었는지 openclaw config get 으로 확인해 줘';
+    oc(['config', 'patch', '--stdin'], { input });
+    return null;
+  } catch (e) {
+    const detail = String(e.stderr || e);
+    // 이웃 답을 만드는 중이면 오픈클로가 저장만 하고, 그 답이 끝나면(길어야 1분) 스스로 적용한다
+    return detail.includes('config.patch saved but deferred') ? null : { error: step, detail };
+  }
+}
+
+/** plugins 칸에 더할 것. before 는 처음 잠글 때 값만 남긴다(플러그인을 못 깔았을 때도). drop = 지울 옛 계정 이름 */
 export function guestPlugins(getJson, account, before, drop = []) {
-  const kept = getJson(`plugins.entries.${PLUGIN}.config.accounts`)?.[account];
+  const saved = getJson(`plugins.entries.${PLUGIN}.config.accounts`) ?? {};
+  const kept = [account, ...drop].map((k) => saved[k]).find(Boolean); // 이름을 바꿔도 이어받는다
   const allow = getJson('plugins.allow');
   return {
     entries: { [PLUGIN]: {
