@@ -79,7 +79,7 @@ export function agentsOf(config, account) {
   return new Set([...parts.values(), first ? norm(first.agentId) : defaultAgent(config)]);
 }
 
-/** account 만 잠가도 이웃이 도구를 쓸 수 있는 다른 계정들. others = 같은 봇이거나(에이전트가 달라도 그 에이전트가 깬다) 같은 서버의 같은 에이전트, unknown = 이 봇인지 확인하지 못한 계정(같은 서버에 있는데 누구인지 모르거나, 내가 누구인지 모를 때).
+/** account 만 잠가도 이웃이 도구를 쓸 수 있는 다른 계정들. others = 같은 봇이거나(에이전트가 달라도 그 에이전트가 깬다) 같은 서버의 같은 에이전트, unknown = 누구인지 확인하지 못한 계정(이 봇일 수 있다. 내가 누구인지 모르면 모두).
  *  accounts = 오픈클로가 읽은 계정들 [{ name, on, url, bot: 그 토큰의 사용자 ID. 모르면 없음 }]. 사용자 ID 는 서버마다 새로 만들어져서, 같으면 주소가 달라 보여도 같은 봇이다.
  *  joining = 이제 붙이는 중이라 account 의 주소·봇·묶임을 설정에서 읽지 않고 { url, bot } 과 agent 로 본다 */
 export function otherAccounts(config, accounts, { account, agent, joining }) {
@@ -93,7 +93,7 @@ export function otherAccounts(config, accounts, { account, agent, joining }) {
     const sameAgent = here && [...agentsOf(config, a.name)].some((id) => id && agents.has(id));
     if (sameAgent) found.sameAgent.push(a.name);
     if (sameAgent || (known && a.bot === me.bot)) found.others.push(a.name);
-    else if (!me.bot || (here && !a.bot)) found.unknown.push(a.name); // 내가 누구인지 모르면 주소가 달라도 가릴 수 없다
+    else if (!known) found.unknown.push(a.name); // 같은 서버를 다른 주소로 적을 수도 있어서, 주소가 달라도 누구인지 모르면 다른 봇이라고 하지 않는다
   }
   return found;
 }

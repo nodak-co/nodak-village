@@ -68,6 +68,7 @@ const TWINS = [
   ['같은 봇이 다른 주소로 붙어 다른 에이전트에 묶임', 'old', { accounts: { old: twin({ baseUrl: 'http://mm.internal' }) }, bindings: [bind('old', 'other')], ...fleet }],
   ['누구인지 모르는 계정(서버에 못 닿음)', 'old', { accounts: { old: twin({ botToken: 'STUCK' }) }, bindings: [bind('old', 'other')], ...fleet }],
   ['누구인지 모르는 계정(못 쓰는 토큰)', 'old', { accounts: { old: twin({ botToken: 'DEAD' }) }, bindings: [bind('old', 'other')], ...fleet }],
+  ['다른 서버에서 누구인지 모르는 계정', 'old', { accounts: { old: twin({ baseUrl: 'https://third.example', botToken: 'STUCK' }) }, bindings: [bind('old', 'other')], ...fleet }],
 ];
 const CLEAR = [
   ['다른 서버', { accounts: { old: twin({ baseUrl: 'https://other.example' }) }, bindings: [bind('old')], ...only }],
@@ -77,7 +78,6 @@ const CLEAR = [
   ['꺼 둔 계정', { accounts: { old: twin({ enabled: false }) }, bindings: [bind('old')], ...only }],
   ['바로 적은 주소만 있고 토큰은 없음', { top: { baseUrl: url }, bindings: [bind(undefined)], ...only }],
   ['바로 적은 옛 설정을 default 로 꺼 둠', { top: twin(), accounts: { default: { enabled: false } }, ...only }],
-  ['다른 서버에서 누구인지 모르는 계정', { accounts: { old: twin({ baseUrl: 'https://third.example', botToken: 'STUCK' }) }, bindings: [bind('old', 'other')], ...two }],
   ['꺼 둔 같은 봇이 다른 에이전트에 묶임', { accounts: { old: twin({ enabled: false }) }, bindings: [bind('old', 'other')], ...two }],
 ];
 /** 1.78.4 까지의 connect.mjs 가 만들던 계정 + 이웃이 직접 바꾼 칸들 */

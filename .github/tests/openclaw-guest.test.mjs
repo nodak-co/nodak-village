@@ -91,7 +91,7 @@ describe('이웃 대화', { concurrency: 8 }, () => {
   for (const [name, more, want] of [
     ['같은 토큰', { botToken: 'FAKE' }, [false, ['old'], []]], ['같은 봇의 다른 토큰', { botToken: 'SECOND' }, [false, ['old'], []]], ['같은 봇, 다른 주소', { botToken: 'SECOND', host: 'localhost' }, [false, ['old'], []]],
     ['다른 봇', { botToken: 'OTHER' }, [true, [], []]], ['누구인지 모름', { botToken: 'STUCK' }, [false, [], ['old']]], ['꺼 둔 계정', { botToken: 'SECOND', enabled: false }, [true, [], []]],
-    ['못 닿는 다른 서버', { botToken: 'SECOND', baseUrl: 'http://127.0.0.1:9' }, [true, [], []]]])
+    ['못 닿는 다른 주소', { botToken: 'SECOND', baseUrl: 'http://127.0.0.1:9' }, [false, [], ['old']]]])
     it(`켠 뒤에 다른 에이전트의 계정이 생김 — ${name}`, {}, async (v) => {
       const mm = v.config.channels.mattermost, { host, ...rest } = more, baseUrl = mm.accounts[ACCT].baseUrl.replace('127.0.0.1', host ?? '127.0.0.1');
       mm.accounts.old = { baseUrl, groupPolicy: 'open', ...rest }; v.config.bindings.push({ agentId: 'other', match: { channel: 'mattermost', accountId: 'old' } });
