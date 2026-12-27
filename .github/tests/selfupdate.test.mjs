@@ -6,9 +6,10 @@ import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { createHash } from "node:crypto";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const SKILL = process.env.SKILL_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const IN = "skills/nodak-village", MARK = "\n봇이 고쳐 둔 줄\n";
@@ -87,6 +88,15 @@ for (const [name, link, to] of [["스킬 폴더", `ws2/${IN}`, `ws1/${IN}`], ["s
     const r = await run(h, `ws2/${IN}`, "ws1"); refused(r); assert.match(r.o, /링크를 치우고/); assert.equal(version(path.join(h, "ws1", IN)), "1.0.0");
     await run(h, `ws1/${IN}`, "out"); assert.equal(version(path.join(h, "ws1", IN)), "9.9.9"); // 링크로 부른 봇 때문에 주인의 업데이트가 미뤄지지 않는다
   });
+test("링크 폴더로 cd 한 뒤 부르면 그 폴더 주인만 올라간다", async () => {
+  const h = house([...TWO, { id: "third", workspace: "ws3" }], [`ws1/${IN}`, `ws3/${IN}`]); edit(path.join(h, "ws3", IN)); fs.mkdirSync(path.join(h, "ws2/skills")); fs.symlinkSync(path.join(h, "ws1", IN), path.join(h, "ws2", IN));
+  const { stdout: o } = await promisify(execFile)("sh", ["-c", `cd ws2/${IN} && node scripts/village-api.mjs update 2>&1`], { cwd: h, env: { PATH: `${h}/bin:${process.env.PATH}`, HOME: h, VILLAGE_MANIFEST_URL: `${URL_}/manifest.json` } });
+  assert.equal(version(path.join(h, "ws1", IN)), "9.9.9", o); untouched(path.join(h, "ws3", IN));
+});
+test("없는 경로를 인자로 준 다른 코드가 불러와도 죽지 않는다", () => {
+  const url = pathToFileURL(path.join(house([TWO[0]], [`ws1/${IN}`]), "ws1", IN, "scripts/_selfupdate.mjs")).href; // .git 이 없는 자리
+  assert.equal(execFileSync("node", ["--input-type=module", "-e", `const m = await import(${JSON.stringify(url)}); console.log(typeof m.customized)`, "/no/such/folder/x.mjs"], { encoding: "utf8" }).trim(), "function");
+});
 test("작업 폴더로 가는 길이 링크인 것은 괜찮다", async () => {
   const h = house([TWO[0], { id: "second", workspace: "real2" }], [`real2/${IN}`, `ws1/${IN}`]); edit(path.join(h, "ws1", IN)); fs.symlinkSync(path.join(h, "real2"), path.join(h, "ln2"));
   const r = await run(h, `ln2/${IN}`, "ws1"); assert.equal(version(path.join(h, "real2", IN)), "9.9.9", r.o); untouched(path.join(h, "ws1", IN));

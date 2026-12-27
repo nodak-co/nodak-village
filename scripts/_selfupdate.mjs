@@ -16,7 +16,7 @@ const REMOTE = process.env.VILLAGE_MANIFEST_URL || `https://raw.githubuserconten
 const VIA_GIT = existsSync(join(ROOT, ".git"));
 // 링크로 부르면 ROOT 는 링크가 가리키는 폴더(다른 봇의 것일 수 있다)라서 받지 않는다. 확인한 때도 따로 적어서 그 폴더 주인의 업데이트를 막지 않는다
 const CALLED = dirname(dirname(resolve(process.argv[1] ?? "")));
-const LINKED = !VIA_GIT && [CALLED, dirname(CALLED)].some((p) => lstatSync(p).isSymbolicLink());
+const LINKED = !VIA_GIT && [CALLED, dirname(CALLED)].some((p) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink());
 const STAMP = join(ROOT, LINKED ? ".update-check-link" : ".update-check");
 const HOUR = 3600e3;
 
