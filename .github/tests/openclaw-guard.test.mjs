@@ -13,12 +13,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MM = path.join(process.env.SKILL_DIR || path.join(HERE, '../..'), 'scripts/mm');
 const OWNER = 'keeper'.padEnd(26, '0'), FRIEND = 'friend'.padEnd(26, '0'), ACCT = 'village-dubu', GUEST = 'nodak-mm-guest';
 const LOCKED = { dmPolicy: 'allowlist', groupPolicy: 'allowlist', allowFrom: [OWNER], groupAllowFrom: [OWNER], dangerouslyAllowNameMatching: false, contextVisibility: 'allowlist' };
-const greetings = {};
+const greetings = {}, lost = new Set(); // lost = 누구인지 서버가 대답하지 않는 토큰
 const srv = http.createServer((q, s) => {
   let b = ''; const who = q.headers.authorization;
   q.on('data', (d) => (b += d)).on('end', () => {
     const p = new URL(q.url, 'http://x').pathname.replace('/api/v4', ''); let code = 200, out = {};
-    if (p === '/users/me') out = { id: 'me', username: 'dubu', is_bot: true, create_at: 1 };
+    if (p === '/users/me') { out = { id: 'me', username: 'dubu', is_bot: true, create_at: 1 }; if (/OTHER$/.test(who)) out.id = 'other'; if (/DEAD$/.test(who)) code = 401; if (/STUCK$/.test(who) || lost.has(who)) code = 500; }
     else if (p === '/users/me/teams') out = [{ id: 't' }];
     else if (p.startsWith('/teams/')) out = { id: 'c' };
     else if (p === '/channels/c/posts') out = { order: [], posts: {} };
@@ -30,10 +30,10 @@ await new Promise((r) => srv.listen(0, '127.0.0.1', r));
 const url = `http://127.0.0.1:${srv.address().port}`, homes = [];
 after(() => { srv.close(); for (const h of homes) fs.rmSync(h, { recursive: true, force: true }); });
 
-function bot(config = {}, { owner = OWNER, gateway = {} } = {}) {
+function bot(config = {}, { owner = OWNER, gateway = {}, nameless = false } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-')); homes.push(home);
   const token = path.basename(home), file = path.join(home, 'openclaw.json');
-  fs.writeFileSync(file, JSON.stringify(config));
+  fs.writeFileSync(file, JSON.stringify(config)); if (nameless) lost.add(`Bearer ${token}`);
   fs.writeFileSync(path.join(home, 'mm-test'), `NODAK_MM_URL=${url}\nNODAK_MM_TOKEN=${token}\nNODAK_MM_USERNAME=dubu\n${owner ? `NODAK_MM_OWNER_ID=${owner}\n` : ''}`);
   const cfg = () => JSON.parse(fs.readFileSync(file, 'utf8'));
   return {
@@ -171,6 +171,30 @@ test('연결하기: 환경변수로만 붙어 있는 남의 default 자리를 �
 });
 test('연결하기: 꺼진 채널에 바로 적은 default 가 내 자리면 --replace 로 덮어쓴다', async () => {
   const b = bot(shape(null, { top: twin({ enabled: false }) })), r = await b.run('connect.mjs', ['--account', 'default', '--replace']); assert.equal(r.ok, true, r.o);
+});
+describe('이 에이전트의 옛 계정이 지금 붙이는 봇의 것인지 (connect.mjs)', { concurrency: 4 }, () => {
+  const olds = (accounts, bindings = Object.keys(accounts).map((n) => bind(n))) => ({ ...only, bindings, channels: { mattermost: { enabled: true, accounts } } });
+  for (const [name, config, account, opt, todo = 'mattermost-guard.md', mode] of [
+    ['다른 봇', olds({ 'mm-dubu': twin({ botToken: 'OTHER' }) }), 'mm-dubu'],
+    ['묶임 없는 옛 이름 village 가 다른 봇', olds({ village: twin({ botToken: 'OTHER' }) }, []), 'village'],
+    ['못 쓰는 토큰이라 모름', olds({ 'mm-dubu': twin({ botToken: 'DEAD' }) }), 'mm-dubu'],
+    ['서버에 못 닿아 모름', olds({ 'mm-dubu': twin({ botToken: 'STUCK' }) }), 'mm-dubu'],
+    ['내가 누구인지 못 물음', olds({ 'mm-dubu': twin() }), 'mm-dubu', { nameless: true }, '토큰이 맞는지'],
+    ['내 옛 계정과 다른 봇이 같이 있음', olds({ village: twin(), 'mm-dubu': twin({ botToken: 'OTHER' }) }), 'mm-dubu'],
+    ['다른 봇의 토큰을 물려받음', { ...olds({ 'mm-dubu': { baseUrl: url } }), channels: { mattermost: { enabled: true, botToken: 'OTHER', accounts: { 'mm-dubu': { baseUrl: url } } } } }, 'mm-dubu'],
+    ['방금 다른 봇의 토큰으로 바뀐 걸 게이트웨이가 아직 모름', olds({ 'mm-dubu': twin({ botToken: 'OTHER' }) }), 'mm-dubu', {}, undefined, 'old'],
+  ]) test(`${name}: 아무것도 바꾸기 전에 멈추고 계정 이름과 할 일을 알린다`, async () => {
+    const b = bot(config, opt), was = b.cfg(), files = fs.readdirSync(b.home).sort(), r = await b.run('connect.mjs', [], mode); await same(b, r, was);
+    assert.ok(!/OTHER|DEAD|STUCK/.test(r.o), r.o); assert.deepEqual(r.accounts, [account], r.o); assert.ok(r.error.includes(account) && r.error.includes(todo), r.o); assert.deepEqual(fs.readdirSync(b.home).sort(), files); assert.equal(b.hello().length, 0);
+  });
+  for (const [name, botToken] of [['가려 둔 토큰', REF], ['${...} 로 적은 토큰', '${X}']]) test(`같은 봇의 옛 계정은 ${name}이어도 게이트웨이가 확인하면 옮긴다`, async () => {
+    const b = bot(olds({ 'mm-dubu': twin({ botToken }) })), r = await b.run('connect.mjs'); assert.equal(r.ok, true, r.o); assert.deepEqual(Object.keys(b.cfg().channels.mattermost.accounts), [ACCT]);
+  });
+  for (const [name, fix] of [['그 계정을 끄면', (c) => { c.channels.mattermost.accounts['mm-dubu'].enabled = false; }], ['그 봇의 에이전트로 다시 묶으면', (c) => { c.agents = two.agents; c.bindings = [bind('mm-dubu', 'other')]; }]])
+    test(`다른 봇: ${name} 붙고, 그 계정은 그대로 남는다`, async () => {
+      const c = olds({ 'mm-dubu': twin({ botToken: 'OTHER' }) }); fix(c); const b = bot(c), was = b.cfg(), r = await b.run('connect.mjs'); assert.equal(r.ok, true, r.o);
+      assert.deepEqual(b.cfg().channels.mattermost.accounts['mm-dubu'], was.channels.mattermost.accounts['mm-dubu']); assert.deepEqual(b.cfg().bindings, [...was.bindings, bind(ACCT)]);
+    });
 });
 test('끄기: 지금 설정을 못 읽으면 아무것도 안 바꾼다', async () => {
   const b = bot(shape(null, { key: 'default', top: twin() })); assert.equal((await b.run('guard.mjs', ['--account', 'default'])).ok, true);
