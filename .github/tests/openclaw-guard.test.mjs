@@ -244,3 +244,45 @@ describe('이미 붙은 봇 (guard.mjs)', { concurrency: 4 }, () => {
       assert.equal(r.ok, false, r.o); assert.deepEqual(b.cfg(), was);
     });
 });
+
+/** 「저장됨」과 「돌고 있는 게이트웨이에 적용됨」은 다르다 — 적용을 확인했을 때만 닫혔다고 말한다 */
+describe('돌고 있는 게이트웨이에 적용됐는지', { concurrency: 4 }, () => {
+  const SHUT = /닫아 뒀|닫혀 있|이어 놨|답하지 않아|문 닫음/, OPEN = /아직 열려 있을 수 있어/;
+  const unsure = (b, r) => { assert.equal(r.ok, false, r.o); assert.equal(r.guard, false, r.o); assert.match(r.error, OPEN); assert.match(r.error, /openclaw gateway restart/); assert.match(r.error, /다른 봇도 잠깐 끊/); assert.match(r.error, /이웃 보호 확인해줘/); assert.doesNotMatch(r.o, SHUT); assert.ok(!fs.existsSync(path.join(b.home, 'restarted')), '스스로 다시 띄우면 안 된다'); };
+  const restart = (b) => { fs.copyFileSync(path.join(b.home, 'openclaw.json'), path.join(b.home, 'running.json')); };
+  for (const script of ['guard.mjs', 'connect.mjs']) for (const [mode, why] of [['held', '저장만 되고 적용이 안 되면'], ['halfway', '채널이 아직 옛 문으로 돌면'], ['mute', '적용됐는지 못 읽으면']])
+    test(`${script}: ${why} 열려 있을 수 있다고 말한다`, async () => {
+      const b = bot(open()), r = await b.run(script, [], mode); assert.deepEqual(door(b.account()), LOCKED); unsure(b, r); assert.equal(b.hello().length, 0);
+    });
+  for (const mode of ['held', 'halfway', 'mute']) test(`이미 켜진 봇의 문이 다시 열린 뒤 켜기 (${mode})`, async () => {
+    const b = bot(open()); assert.equal((await b.run('guard.mjs')).ok, true);
+    const c = b.cfg(); c.channels.mattermost.accounts[ACCT].groupPolicy = 'open'; fs.writeFileSync(path.join(b.home, 'openclaw.json'), JSON.stringify(c)); restart(b);
+    unsure(b, await b.run('guard.mjs', [], mode));
+  });
+  test('이미 켜진 봇은 다시 켜도, 확인해도 켜짐이다. 확인은 아무것도 안 바꾼다', async () => {
+    const b = bot(open()); assert.equal((await b.run('guard.mjs')).ok, true); assert.equal((await b.run('guard.mjs')).guard, true);
+    const was = fs.readdirSync(b.home).sort(), cfg = b.cfg(), r = await b.run('guard.mjs', ['--check']); assert.equal(r.ok, true, r.o); assert.equal(r.guard, true);
+    assert.deepEqual(b.cfg(), cfg); assert.deepEqual(fs.readdirSync(b.home).sort(), was);
+  });
+  test('적용이 안 됐다가 다시 띄운 뒤 확인하면 켜짐이다', async () => {
+    const b = bot(open()); unsure(b, await b.run('guard.mjs', [], 'held')); unsure(b, await b.run('guard.mjs', ['--check'], 'held'));
+    restart(b); const r = await b.run('guard.mjs', ['--check']); assert.equal(r.ok, true, r.o); assert.equal(r.guard, true);
+  });
+  for (const mode of ['held', 'halfway', 'mute', 'down']) test(`확인: ${mode} 이면 켜짐이라고 하지 않는다`, async () => {
+    const b = bot(open()); assert.equal((await b.run('guard.mjs')).ok, true);
+    if (mode === 'held') { const c = b.cfg(); c.channels.mattermost.accounts[ACCT].groupPolicy = 'open'; fs.writeFileSync(path.join(b.home, 'running.json'), JSON.stringify(c)); }
+    unsure(b, await b.run('guard.mjs', ['--check'], mode));
+  });
+  test('확인: 켠 적 없는 봇은 꺼져 있다고 하고, 닫혔다고 하지 않는다', async () => {
+    const b = bot(open()), r = await b.run('guard.mjs', ['--check']); assert.equal(r.ok, false, r.o); assert.match(r.error, /열려 있/); assert.match(r.error, /이웃 보호 켜줘/); assert.doesNotMatch(r.o, SHUT);
+  });
+  for (const mode of ['noinstall', 'deaf']) test(`문이 막힌 걸 확인했고 이웃 대화만 안 되면 막혔다고 말한다 (${mode})`, async () => {
+    const b = bot(open()), r = await b.run('guard.mjs', [], mode); assert.equal(r.ok, false, r.o); assert.match(r.error, /닫혀 있/); assert.doesNotMatch(r.error, OPEN);
+    const c = await b.run('guard.mjs', ['--check'], mode); assert.equal(c.ok, false, c.o); assert.match(c.error, /닫혀 있/);
+  });
+  test('한 게이트웨이에 봇이 여럿: 내 계정만 보고, 다른 봇이 열려 있어도 그대로 둔다', async () => {
+    const c = open(); c.agents = fleet.agents; c.bindings = [bind(ACCT)]; for (let i = 0; i < 10; i++) { c.channels.mattermost.accounts[`village-b${i}`] = twin({ botToken: 'OTHER' }); c.bindings.push(bind(`village-b${i}`, 'other')); } c.channels.mattermost.accounts[ACCT].botToken = 'T';
+    const b = bot(c); unsure(b, await b.run('guard.mjs', [], 'held')); restart(b); assert.equal((await b.run('guard.mjs', ['--check'])).guard, true);
+    const x = b.cfg().channels.mattermost.accounts; for (let i = 0; i < 10; i++) assert.equal(x[`village-b${i}`].groupPolicy, 'open');
+  });
+});
