@@ -132,9 +132,9 @@ test("오래전에 끝난 번호를 두 쪽이 동시에 봐도, 먼저 만든 �
 
 // 자동 업데이트 — 스킬 폴더 사본을 옛 판으로 두고, 가짜 openclaw 가 go 까지 끌다가 새 판으로 바꾼다
 test("업데이트를 받느라 늦어진 사이 같은 명령이 먼저 끝나도 같은 번호로 가고, 그 뒤 일부러 또 하면 새 번호", async () => {
-  const h = home(), skill = path.join(h, "skill"), bin = path.join(h, "bin"); fs.mkdirSync(bin); fs.cpSync(path.dirname(path.dirname(API)), skill, { recursive: true, filter: (f) => path.basename(f) !== ".git" }); fs.rmSync(path.join(skill, ".update-check"), { force: true });
+  const h = home(), skill = path.join(h, "ws/skills/nodak-village"), bin = path.join(h, "bin"); fs.mkdirSync(bin); fs.cpSync(path.dirname(path.dirname(API)), skill, { recursive: true, filter: (f) => path.basename(f) !== ".git" }); fs.rmSync(path.join(skill, ".update-check"), { force: true });
   fs.writeFileSync(path.join(skill, "manifest.json"), '{"version":"0.0.1","files":{}}');
-  fs.writeFileSync(path.join(bin, "openclaw"), `#!/bin/sh\n[ "$1" = skills ] || exit 0\n: > "${h}/up"\nwhile [ ! -f "${h}/go" ]; do sleep 0.05; done\necho '{"version":"9.9.9","files":{}}' > "${skill}/manifest.json"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "openclaw"), `#!/bin/sh\n[ "$1" = agents ] && echo '[{"id":"main","workspace":"${h}/ws"}]'\n[ "$1" = skills ] || exit 0\n: > "${h}/up"\nwhile [ ! -f "${h}/go" ]; do sleep 0.05; done\necho '{"version":"9.9.9","files":{}}' > "${skill}/manifest.json"\n`, { mode: 0o755 });
   const go = () => run(h, FUND, "ok", undefined, { VILLAGE_AUTO_UPDATE: "1", VILLAGE_MANIFEST_URL: `http://127.0.0.1:${srv.address().port}/manifest.json`, PATH: `${bin}:${process.env.PATH}` }, path.join(skill, "scripts/village-api.mjs"));
   const a = go(); await until(() => fs.existsSync(path.join(h, "up"))); assert.equal((await go()).code, 0); await new Promise((r) => setTimeout(r, 100)); fs.writeFileSync(path.join(h, "go"), ""); const done = await a; assert.equal(done.code, 0, done.o); assert.match(done.o, /이어서 할게/); await go();
   const [x, y, z] = rids(); assert.equal(got.length, 3); assert.equal(x, y); assert.notEqual(y, z);
