@@ -8,7 +8,7 @@
 // 설정이 적용되면서 내 턴이 끊길 수 있어서 백그라운드로 돌린다. 결과는 마지막 줄 RESULT {...} 한 줄.
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { PLUGIN, lockFor, othersIn, doorOf, installGuest, guestPlugins, nameIn, guestReady, lookGuard, MAYBE_OPEN, RECHECK, patchConfig, readConfig, readVillage, twins } from './guest-guard.mjs';
+import { PLUGIN, lockFor, othersIn, doorOf, installGuest, guestPlugins, nameIn, guestReady, lookGuard, MAYBE_OPEN, ONLY_SHUT, RECHECK, patchConfig, readConfig, readVillage, tooOld, twins } from './guest-guard.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -34,6 +34,8 @@ if (args.off) {
   const no = (error, more) => finish({ ok: false, account: ACCOUNT, guard: false, error, ...more });
   if (village.error) no(`${village.error} ${MAYBE_OPEN}${args.check ? ` ${RECHECK}` : ''}`);
   ACCOUNT = village.account;
+  const old = tooOld(oc);
+  if (old) no(`${old} ${MAYBE_OPEN}`);
   const { mine, own } = village;
   if (!own && !mine) no(`${ACCOUNT} 계정이 없어. 아직 안 붙었으면 connect.mjs, 옛 이름이면 --account <계정 이름>.`);
   // 여기서 안 붙는 계정은 플러그인도 못 붙는다 — 문만 잠기고 이웃에게 답을 못 하게 되니 바꾸기 전에 멈춘다
@@ -42,7 +44,7 @@ if (args.off) {
   const twin = twins(village, { agent: args.agent });
   if (twin) no(twin.error, { accounts: twin.accounts, unknown: twin.unknown });
   if (args.check) {
-    const { ok, error, state } = lookGuard(oc, ACCOUNT);
+    const { ok, error, state } = lookGuard(oc, ACCOUNT, ownerId);
     finish({ ok, account: ACCOUNT, guard: ok, error, state });
   }
 }
@@ -70,12 +72,14 @@ if (args.off) {
 if (!ownerId) finish({ ok: false, error: `${envPath}에 NODAK_MM_OWNER_ID가 없어서 안 바꿨어. node join.mjs --owner <양육자 아이디>로 양육자를 먼저 걸어 줘.`, backup });
 const others = othersIn(village.door, ownerId);
 if (others.length) finish({ ok: false, error: `${ACCOUNT} 허용 명단에 양육자 말고 다른 사람이 있어서 안 바꿨어. 그 사람도 도구를 쓸 수 있는 상태야. 양육자에게 보여 주고 명단에서 뺀 뒤 다시 해 줘.`, others, backup });
+// 문을 먼저 따로 닫는다. 플러그인 설정과 같이 넣으면, 플러그인이 다른 봇의 이웃 답을 만드는 동안 문까지 안 닫힌다
+write({ channels: { mattermost: { accounts: { [ACCOUNT]: lockFor(ownerId) } } } });
+log('문 설정 저장함. 돌고 있는 게이트웨이에 적용됐는지 확인하는 중');
+const door = await guestReady(oc, ACCOUNT, ownerId, false, 60e3);
 const installed = installGuest(oc, log);
-write({
-  channels: { mattermost: { accounts: { [ACCOUNT]: lockFor(ownerId) } } },
-  plugins: guestPlugins(getJson, ACCOUNT, doorOf(village.own)),
-});
-log('설정 저장함. 돌고 있는 게이트웨이에 적용됐는지 확인하는 중');
-const ready = await guestReady(oc, ACCOUNT, installed);
+write({ plugins: guestPlugins(getJson, ACCOUNT, doorOf(village.own)) });
+log('이웃 대화 설정 저장함. 켜졌는지 확인하는 중');
+const ready = await guestReady(oc, ACCOUNT, ownerId, installed);
+// 문이 적용된 뒤에 플러그인 설정만 밀려 있으면 문은 닫힌 그대로다
 finish(ready.ok ? { ok: true, account: ACCOUNT, guard: true, backup }
-  : { ok: false, account: ACCOUNT, guard: false, error: ready.error, state: ready.state, backup });
+  : { ok: false, account: ACCOUNT, guard: false, error: door.shut && ready.late ? ONLY_SHUT : ready.error, state: ready.state, backup });

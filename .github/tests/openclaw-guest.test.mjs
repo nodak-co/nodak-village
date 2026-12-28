@@ -169,6 +169,16 @@ describe('이웃 대화', { concurrency: 8 }, () => {
     scope.run(at, () => service.start({ scheduler: { signal, schedule: ({ run }) => detached(() => setTimeout(run, 0)) } })); at.closed = true;
     return { status: async () => { let s; await status({ respond: (_, all) => { s = all[ACCT]; } }); return s ?? {}; } };
   } }, async (v) => { assert.equal((await v.ask(HUMAN, '@dubu 안녕')).answer.message, '안녕하세요'); });
+  let stopOld; it('scheduler 를 안 주는 옛 오픈클로에서도 답하고, 플러그인이 멈추면 더 듣지 않는다', { start: ({ currentConfig, log, complete, route }) => {
+    let service, status;
+    plugin.register({ pluginConfig: { accounts: { [ACCT]: {} } }, logger: { warn: log }, registerService: (s) => { service = s; }, registerGatewayMethod: (_, f) => { status = f; },
+      runtime: { config: { current: currentConfig }, channel: { routing: { resolveAgentRoute: route } }, llm: { complete } } });
+    service.start({}); stopOld = () => service.stop({});
+    return { status: async () => { let s; await status({ respond: (_, all) => { s = all[ACCT]; } }); return s ?? {}; } };
+  } }, async (v) => {
+    assert.equal((await v.ask(HUMAN, '@dubu 안녕')).answer.message, '안녕하세요'); stopOld(); await until(async () => !(await v.ear.status()).listening);
+    v.say(HUMAN, '@dubu 또 안녕'); assert.ok(await v.quiet()); assert.equal(v.calls.length, 1);
+  });
   it('이웃 답은 동시에 2개까지', { reply: () => new Promise(() => {}) }, async (v) => { for (let i = 0; i < 4; i++) v.say(HUMAN, '@dubu 멈춰'); await until(() => v.calls.length === 2); assert.ok(await v.quiet()); assert.equal(v.calls.length, 2); });
 });
 

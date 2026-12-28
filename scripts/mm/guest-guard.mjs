@@ -134,32 +134,48 @@ export const RECHECK = '양육자가 openclaw gateway restart 로 게이트웨�
 const NOT_APPLIED = `설정은 저장돼 있는데, 돌고 있는 게이트웨이에 적용된 걸 확인하지 못했어. ${MAYBE_OPEN} ${RECHECK}`;
 const NOT_READ = `돌고 있는 게이트웨이의 상태를 못 읽었어. ${MAYBE_OPEN} ${RECHECK}`;
 const NOT_LOCKED = '이웃 보호가 안 켜져 있어. 이웃이 부르면 도구가 돌 수 있어. 켜려면 「이웃 보호 켜줘」라고 해 줘.';
-const ONLY_SHUT = '문이 닫혀 있는 건 돌고 있는 게이트웨이에서 확인했어. 양육자만 부를 수 있어. 그런데 이웃 대화가 안 켜져서 이웃이 불러도 답이 안 나가. openclaw logs 로 확인하고 다시 돌려 줘.';
+const NOT_OWNER = '허용 명단에 양육자로 확인되지 않은 사람이 있어. 그 사람이 부르면 도구가 돌 수 있어서 이웃 보호가 켜졌다고 할 수 없어. 양육자에게 보여 주고, .env 의 NODAK_MM_OWNER_ID 와 허용 명단을 맞춘 뒤 「이웃 보호 확인해줘」라고 해 줘.';
+export const ONLY_SHUT = '문이 닫혀 있는 건 돌고 있는 게이트웨이에서 확인했어. 양육자만 부를 수 있어. 그런데 이웃 대화가 안 켜져서 이웃이 불러도 답이 안 나가. 돌고 있는 일이 끝나면 켜질 수 있으니 조금 뒤에 「이웃 보호 확인해줘」라고 해 줘. 그래도 그대로면 openclaw logs 로 확인하고 다시 돌려 줘.';
+
+/** 이웃 보호가 되는 걸 확인한 가장 옛 오픈클로 */
+const NEEDS = [2026, 9, 6];
+/** 돌고 있는 오픈클로에서 이웃 보호를 못 켜면 그 이유, 켤 수 있으면 null. 설정을 바꾸기 전에 묻는다 (깔린 명령과 돌고 있는 게이트웨이의 판이 다를 수 있다) */
+export function tooOld(oc) {
+  let version; try { version = JSON.parse(oc(['gateway', 'call', 'status', '--json'])).runtimeVersion; } catch {}
+  const [, y, m, d, beta] = /^(\d+)\.(\d+)\.(\d+)(-beta)?/.exec(version ?? '') ?? [], need = NEEDS.join('.');
+  if (!y) return `돌고 있는 오픈클로의 버전을 못 읽어서 아무것도 안 바꿨어. 이웃 보호는 오픈클로 ${need} 이상에서만 켜져. openclaw gateway status 로 게이트웨이가 돌고 있는지 확인하고 다시 해 줘.`;
+  const gap = [y, m, d].map((n, i) => n - NEEDS[i]).find(Boolean) ?? (beta ? -1 : 0);
+  return gap >= 0 ? null : `돌고 있는 오픈클로가 ${version} 이라서 이웃 보호를 켤 수 없어. 이웃 보호는 ${need} 부터 되는 걸 확인했어. 아무것도 안 바꿨어. 양육자가 오픈클로를 ${need} 이상으로 올리고 게이트웨이를 다시 띄운 뒤에 다시 해 줘. 같은 게이트웨이의 다른 봇도 잠깐 끊겨.`;
+}
 
 /** 돌고 있는 게이트웨이가 지금 쓰는 설정으로 본 이웃 보호. 설정 파일에 적힌 것만으로는 아무것도 단정하지 않는다.
- *  { ok: 켜짐, shut: 이웃 부름이 막힌 걸 확인함, error: 켜짐이 아닐 때 할 말, state: 플러그인의 대답 } */
-export function lookGuard(oc, account) {
+ *  { ok: 켜짐, shut: 이웃 부름이 막힌 걸 확인함, late: 저장된 설정이 아직 적용 안 됨, error: 켜짐이 아닐 때 할 말, state: 플러그인의 대답 } */
+export function lookGuard(oc, account, ownerId) {
   const ask = (...argv) => { try { return JSON.parse(oc([...argv, '--json'])); } catch { return null; } };
   const not = (error, state) => ({ ok: false, shut: false, error, state });
+  // 문은 저장된 설정에서 읽고, 그 설정으로 돌고 있는지는 게이트웨이에게 묻는다 (게이트웨이는 새 판부터 channels 를 빼고 알려 준다)
+  let saved; try { saved = readConfig(oc, 'channels.mattermost') ?? {}; } catch { return not(NOT_READ); }
   const got = ask('gateway', 'call', 'config.get');
-  if (!got?.config || !got.appliedConfigHash) return not(NOT_READ);
-  const { accounts = {}, ...base } = got.config.channels?.mattermost ?? {};
-  if (!readDoor({ on: true, door: { ...base, ...accounts[account] } }).closed) return not(NOT_LOCKED);
+  if (!got?.appliedConfigHash) return not(NOT_READ);
+  const { accounts = {}, ...base } = saved, door = readDoor({ on: true, door: { ...base, ...accounts[account] } });
+  if (!door.closed) return not(NOT_LOCKED);
+  if (door.owner && door.owner !== ownerId) return not(NOT_OWNER);
   // 두 값이 같아야 저장된 설정으로 돌고 있는 것이다
-  if (got.appliedConfigHash !== got.configRevisionHash) return not(NOT_APPLIED);
+  if (got.appliedConfigHash !== got.configRevisionHash) return { ...not(NOT_APPLIED), late: true };
   // 같아도 채널은 게이트웨이의 다른 일이 끝날 때까지 옛 문으로 돌 수 있다. 그때 여기에 나온다 (계정 이름은 늘 기본 계정으로 적힌다)
   const issues = ask('channels', 'status')?.statusIssues;
   if (!Array.isArray(issues)) return not(NOT_READ);
   if (issues.some((i) => i.channel === 'mattermost' && i.kind === 'config')) return not(NOT_APPLIED);
   const state = ask('gateway', 'call', `${PLUGIN}.status`)?.[account] ?? null;
   if (state?.others?.length || state?.unknown?.length) return not(twinError(state), state);
-  return state?.closed && state.listening ? { ok: true, shut: true, state } : { ok: false, shut: true, error: ONLY_SHUT, state };
+  if (state && !state.closed) return not(NOT_APPLIED, state);
+  return state?.listening ? { ok: true, shut: true, state } : { ok: false, shut: true, error: ONLY_SHUT, state };
 }
 
-/** 켜질 때까지 최대 3분 본다 (설정이 늦게 적용되거나 게이트웨이가 다시 뜰 수 있다). talk = 플러그인을 깔았나. 못 깔았으면 문만 보고 끝낸다 */
-export async function guestReady(oc, account, talk) {
-  for (const until = Date.now() + 180e3; ; await sleep(3000)) {
-    const seen = lookGuard(oc, account);
+/** 켜질 때까지 최대 ms 동안 본다 (설정이 늦게 적용되거나 게이트웨이가 다시 뜰 수 있다). talk 가 아니면 문이 닫힌 것까지만 본다 */
+export async function guestReady(oc, account, ownerId, talk, ms = 180e3) {
+  for (const until = Date.now() + ms; ; await sleep(3000)) {
+    const seen = lookGuard(oc, account, ownerId);
     if (seen.ok || (seen.shut && !talk) || Date.now() >= until) return seen;
   }
 }
