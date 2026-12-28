@@ -103,3 +103,9 @@ it('영화관 대화는 그 뒤 DM 대화에 섞이지 않는다', { claudeMode:
   c.say('me', BODY); v.send(OWNER, SIGNAL, WAKE); assert.ok(await until(() => c.answers().length));
   await v.say(OWNER, '안녕', { dm: true }); const dm = v.calls().at(-1); assert.ok(!dm.argv.includes('--resume') && !dm.input.includes(BODY));
 });
+for (const [name, cli] of [['클로드', ['--cli', 'claude']], ['코덱스', ['--cli', 'codex']], ['그 밖의 CLI', ['--cmd', 'mycli']]]) {
+  it(`${name}: 마을 성격 파일이 있으면 영화관에서도 그 성격으로 답한다`, { cli }, async (v, c) => {
+    fs.writeFileSync(`${v.work}/village-soul.md`, '## 양육자와 나\n- 부르는 말: 대장님\n'); c.say('me', BODY); v.send(OWNER, SIGNAL, WAKE);
+    assert.ok(await until(() => c.answers().length)); const [call] = v.calls(); assert.match([...call.argv, call.input].join('\n'), /부르는 말: 대장님/); roomClean(v);
+  });
+}

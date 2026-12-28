@@ -10,6 +10,8 @@ import path from 'node:path';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
+import { lockFor, othersIn, doorOf, installGuest, guestPlugins, guestReady, patchConfig, readVillage, twins, twinError } from './guest-guard.mjs';
+import { accountKey, makeWhois } from './openclaw-guest/index.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -137,8 +139,52 @@ if (!args.agent || args.agent === true) {
   try { args.agent = JSON.parse(oc(['agents', 'list', '--json'])).find((a) => a.isDefault)?.id; } catch {}
 }
 if (!args.agent) finish({ ok: false, error: '내 agentId를 못 찾았어. openclaw agents list에서 내 것을 --agent로 넣어 줘.' });
-const ACCOUNT = args.account && args.account !== true ? String(args.account) : `village-${args.agent}`;
+
+const getJson = (p) => { try { return JSON.parse(oc(['config', 'get', p, '--json'])); } catch { return undefined; } };
+const village = readVillage(oc, args.account && args.account !== true ? String(args.account) : `village-${args.agent}`);
+if (village.error) finish({ ok: false, guard: false, error: village.error });
+const ACCOUNT = village.account, base = village.config.channels.mattermost ?? {};
 log('계정 이름', ACCOUNT);
+// 꺼 둔 채널을 켜면 같이 켜지는 계정이 있는데, 꺼져 있는 동안은 오픈클로가 그 계정들을 안 읽어서 확인할 수 없다
+const asleep = base.enabled === false ? [...Object.entries(base.accounts ?? {}).filter(([n, a]) => n !== ACCOUNT && a?.enabled !== false).map(([n]) => n),
+  ...(base.baseUrl && ACCOUNT !== 'default' && !Object.keys(base.accounts ?? {}).some((n) => accountKey(n) === 'default') ? ['default'] : [])] : [];
+if (asleep.length) finish({ ok: false, account: ACCOUNT, guard: false, error: `매터모스트 채널이 꺼져 있는데, 켜면 다른 계정도 같이 켜져: ${asleep.join(', ')}. 아무것도 안 바꿨어. 양육자에게 보여 주고 채널을 켜거나 그 계정을 끈 뒤 다시 해 줘.` });
+// 같은 봇이 이 서버에 다른 이름으로도 붙어 있나. 옛 이름(village·mm-<agentId> 등)이 같은 봇이고 온전히 내 것이면 아래에서 새 이름으로 옮긴다 — 두 번 붙어 답이 두 번 나가지 않게.
+// 옮길 수 없는 계정(다른 봇·주소를 다르게 적음·일부만 나한테 묶임·계정 칸 없이 바로 적음·같은 봇인데 다른 에이전트에 묶임·누구인지 모름)이 있으면 아무것도 바꾸기 전에 멈춘다. 지우거나 끄는 건 양육자가 정한다
+const whois = makeWhois(), joining = { url, bot: await whois({ url, token }) }, twin = twins(village, { agent: args.agent, joining });
+const binds = getJson('bindings') || [], known = base.accounts ?? {};
+const mineOnly = (k) => {
+  const at = binds.filter((b) => b?.match?.channel === 'mattermost' && b.match.accountId === k);
+  return at.length ? at.every((b) => b.agentId === args.agent && Object.keys(b.match).length === 2) : k === 'village';
+};
+// 지울 칸이 누구 것인지는 파일에 적힌 토큰으로 서버에 직접 묻는다 — 게이트웨이는 방금 바뀐 토큰을 아직 모를 수 있다. 가려 둔 토큰(SecretRef·${...})은 게이트웨이만 풀 수 있어서 그 답을 쓴다
+const cfgPath = oc(['config', 'file']).trim().split('\n').pop();
+let written = {}; try { written = JSON.parse(fs.readFileSync(cfgPath, 'utf8')).channels?.mattermost ?? {}; } catch {}
+const probed = (k) => village.all.find((a) => a.name === k)?.bot;
+const ownerOf = async (k) => {
+  if (typeof (known[k].botToken ?? base.botToken) !== 'string') return probed(k);
+  const token = written.accounts?.[k]?.botToken ?? written.botToken;
+  return typeof token !== 'string' ? undefined : token.includes('${') ? probed(k) : whois({ url, token });
+};
+const asked = new Map();
+for (const k of (twin?.movable ?? []).filter((n) => known[n]?.baseUrl === url && mineOnly(n))) asked.set(k, await ownerOf(k));
+const botOf = (k) => (asked.has(k) ? asked.get(k) : probed(k));
+const oldAccounts = [...asked.keys()].filter((k) => joining.bot && asked.get(k) === joining.bot);
+const stuck = (twin?.accounts ?? []).filter((k) => !oldAccounts.includes(k));
+if (stuck.length) {
+  const unknown = stuck.filter((k) => !joining.bot || !botOf(k)), sure = stuck.filter((k) => !unknown.includes(k));
+  const error = joining.bot ? twinError({ others: sure.filter((k) => botOf(k) === joining.bot), strangers: sure.filter((k) => botOf(k) !== joining.bot), unknown })
+    : `지금 붙이는 봇이 누구인지 매터모스트에 못 물어서, 이미 있는 계정이 이 봇 것인지 몰라: ${stuck.join(', ')}. ${envPath}의 주소·토큰이 맞는지 보고 다시 해 줘.`;
+  finish({ ok: false, account: ACCOUNT, guard: false, error: `${error} 아무것도 안 바꿨어.`, accounts: stuck, unknown });
+}
+
+// 같은 이름 계정이 이미 다른 매터모스트 사용자로 붙어 있으면 덮어쓰지 않는다 — 남의 봇 연결을 끊는 사고 막기 (12/21). 누구인지는 오픈클로가 그 계정으로 들어가 본 결과로 본다. 바꾸려면 --replace
+if ((village.own || village.mine) && !args.replace) {
+  const { on, probe } = village.mine ?? {};
+  const no = (why) => finish({ ok: false, account: ACCOUNT, error: `${why} 남의 봇 자리일 수 있어서 안 덮어썼어. --agent가 내 것인지 확인하고, 내 자리가 맞으면 --replace를 붙여서 다시 해 줘.` });
+  if (!on) no(`${ACCOUNT} 계정이 이미 있는데 꺼져 있거나 주소·토큰을 못 읽어서 누구 것인지 몰라.`);
+  if (probe?.ok ? !joining.bot || probe.bot?.id !== joining.bot : probe?.status !== 401) no(probe?.bot?.username ? `${ACCOUNT} 계정은 이미 @${probe.bot.username}로 붙어 있어(나는 @${username ?? '?'}).` : `${ACCOUNT} 계정이 누구 것인지 확인하지 못했어.`); // 401 = 이미 못 쓰는 토큰
+}
 
 // 1) 플러그인 — 없으면 내 OpenClaw 버전과 맞는 것을 고른다(최신 플러그인은 최신 OpenClaw만 받음)
 const ver = (s) => (s.match(/(\d+)\.(\d+)\.(\d+)/) || []).slice(1).map(Number);
@@ -156,11 +202,9 @@ if (!installed) {
 } else log('플러그인 이미 있음');
 
 // 2) 설정 — 백업 후 한 번에 검증해서 쓰기(배열은 통째로 바뀌니 기존 값에 덧붙인다)
-const cfgPath = oc(['config', 'file']).trim().split('\n').pop();
 const backup = `${cfgPath}.bak-nodak-mm-${Date.now()}`;
 fs.copyFileSync(cfgPath, backup);
 log('설정 백업', backup);
-const getJson = (p) => { try { return JSON.parse(oc(['config', 'get', p, '--json'])); } catch { return undefined; } };
 
 const host_ = new URL(url).hostname;
 let privateNet = false;
@@ -171,57 +215,38 @@ try {
 
 const account = {
   name: '노닥빌리지', enabled: true, botToken: token, baseUrl: url,
-  dmPolicy: 'pairing', groupPolicy: 'open', chatmode: 'oncall', replyToMode: 'first', replyToModeByChatType: { direct: 'first' },
+  chatmode: 'oncall', replyToMode: 'first', replyToModeByChatType: { direct: 'first' },
   // 봇끼리 스레드에서 서로 답하며 무한루프 도는 것 막기 — 한 번 답한 스레드라도 멘션 있어야 답함 (2026-10-16 덕배·모찌몽 루프)
   implicitMentions: { threadParticipation: false },
   // 답 만드는 동안엔 「Working」 같은 상태 한 줄만, 툴 목록은 안 보이게 — 끝나면 답만 남음 (2026-10-16 닿)
   streaming: { mode: 'progress', progress: { toolProgress: false } },
   ...(privateNet ? { network: { dangerouslyAllowPrivateNetwork: true } } : {}),
 };
-// 같은 이름 계정이 이미 다른 마터모스트 사용자로 붙어 있으면 덮어쓰지 않는다 — 남의 봇 연결을 끊는 사고 막기 (12/21). 바꾸려면 --replace
-if (!args.replace) {
-  let prevTok;
-  try { prevTok = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))?.channels?.mattermost?.accounts?.[ACCOUNT]?.botToken; } catch {}
-  if (typeof prevTok === 'string' && prevTok && prevTok !== token) {
-    const who = async (t) => { try { return (await (await fetch(`${url}/api/v4/users/me`, { headers: { Authorization: `Bearer ${t}` } })).json())?.username; } catch { return undefined; } };
-    const [prevUser, myUser] = [await who(prevTok), await who(token)];
-    if (prevUser && myUser && prevUser !== myUser) finish({ ok: false, error: `${ACCOUNT} 계정은 이미 @${prevUser}로 붙어 있어(나는 @${myUser}). 남의 봇 자리 같아서 안 덮어썼어. --agent가 내 것인지 확인해 줘.`, backup });
-  }
-}
 const accounts = { [ACCOUNT]: account };
-// 옛 이름(village·mm-<agentId> 등)으로 내가 이 서버에 붙어 있으면 지운다 — 같은 봇이 두 번 붙어 답이 두 번 나가지 않게.
-// 토큰은 config get에서 가려지니 서버 주소 + 나한테 묶였는지로 본다(아무한테도 안 묶인 village는 봇 하나뿐인 게이트웨이의 내 것)
-const binds = getJson('bindings') || [];
-const boundTo = (k) => binds.filter((b) => b?.match?.channel === 'mattermost' && b?.match?.accountId === k).map((b) => b.agentId);
-const oldAccounts = Object.entries(getJson('channels.mattermost.accounts') || {})
-  .filter(([k, v]) => k !== ACCOUNT && v?.baseUrl === url
-    && (boundTo(k).includes(args.agent) || (k === 'village' && boundTo(k).length === 0))).map(([k]) => k);
 for (const k of oldAccounts) accounts[k] = null;
 if (oldAccounts.length) log('옛 계정 이름 정리', oldAccounts.join(','));
-// 양육자(join --owner) — 처음부터 DM은 페어링 없이, 슬래시 명령 주인으로 (배열은 통째로 바뀌니 기존 값에 더한다)
-if (ownerId) {
-  const prev = getJson(`channels.mattermost.accounts.${ACCOUNT}.allowFrom`) || oldAccounts.map((k) => getJson(`channels.mattermost.accounts.${k}.allowFrom`)).find(Array.isArray) || [];
-  account.allowFrom = [...new Set([...prev, ownerId])];
-}
+// 문은 양육자에게만 연다 — 이웃(양육자가 아닌 사람·봇)이 부르면 도구·기억이 없는 플러그인이 대화만 한다 (guest-guard.mjs)
+const prev = [village.own ?? (village.mine && {}), ...oldAccounts.map((k) => known[k])].find(Boolean);
+if (prev && !ownerId) finish({ ok: false, error: `${envPath}에 NODAK_MM_OWNER_ID가 없어서 안 바꿨어. join.mjs --owner <양육자 아이디>로 양육자를 먼저 걸어 줘.`, backup });
+const others = othersIn(prev && { ...base, ...prev }, ownerId);
+if (others.length) finish({ ok: false, error: '허용 명단에 양육자 말고 다른 사람이 있어서 안 바꿨어. 그 사람도 도구를 쓸 수 있는 상태야. 양육자에게 보여 주고 명단에서 뺀 뒤 다시 해 줘.', others, backup });
+Object.assign(account, lockFor(ownerId));
+const guest = installGuest(oc, log);
 const patch = { channels: { mattermost: { enabled: true, accounts } } };
 if (ownerId) {
   const oa = getJson('commands.ownerAllowFrom') || [];
   if (!oa.includes(`mattermost:${ownerId}`)) patch.commands = { ownerAllowFrom: [...oa, `mattermost:${ownerId}`] };
 }
-const allow = getJson('plugins.allow');
-if (Array.isArray(allow) && !allow.includes('mattermost')) patch.plugins = { allow: [...allow, 'mattermost'] };
+patch.plugins = guestPlugins(getJson, ACCOUNT, prev ? doorOf(village.mine && !village.own ? undefined : prev) : { dmPolicy: 'pairing', groupPolicy: 'open', ...(ownerId ? { allowFrom: [ownerId] } : {}) }, oldAccounts);
+const allow = patch.plugins.allow ?? getJson('plugins.allow');
+if (Array.isArray(allow) && !allow.includes('mattermost')) patch.plugins = { ...patch.plugins, allow: [...allow, 'mattermost'] };
 {
-  const mine = (b) => b?.match?.channel === 'mattermost' && [ACCOUNT, ...oldAccounts].includes(b?.match?.accountId);
+  const mine = (b) => b?.match?.channel === 'mattermost' && b.match.accountId?.trim() && b.match.accountId.trim() !== '*' && [ACCOUNT, ...oldAccounts].map(accountKey).includes(accountKey(b.match.accountId));
   patch.bindings = [...binds.filter((b) => !mine(b)), { type: 'route', agentId: args.agent, match: { channel: 'mattermost', accountId: ACCOUNT } }];
 }
 // 한글 이름만 불러 깨우기(--call-name)는 뺐다 — 24기처럼 @아이디 멘션으로만 깬다. 호출 이름 목록은 에이전트 전체(슬랙·텔레그램)가 같이 쓴다 (닿 10/16)
-try {
-  oc(['config', 'patch', '--stdin', '--dry-run'], { input: JSON.stringify(patch) });
-  oc(['config', 'patch', '--stdin'], { input: JSON.stringify(patch) });
-} catch (e) {
-  fs.copyFileSync(backup, cfgPath);
-  finish({ ok: false, error: '설정 검증 실패라 원래대로 되돌렸어', detail: String(e.stderr || e).replace(token, '***').slice(0, 400) });
-}
+const bad = patchConfig(oc, patch);
+if (bad) finish({ ok: false, error: bad.error, detail: bad.detail.replace(token, '***').slice(0, 400), backup });
 log('설정 넣음', privateNet ? '(사설망 허용 켬)' : '');
 
 // 3) 연결 확인 — 게이트웨이가 다시 뜰 때까지 최대 10분
@@ -229,7 +254,7 @@ let line = '';
 for (let i = 0; i < 40; i++) {
   await sleep(15000);
   try {
-    line = oc(['channels', 'status']).split('\n').find((l) => l.includes(`Mattermost ${ACCOUNT} `)) || '';
+    line = oc(['channels', 'status']).split('\n').find((l) => l.includes(`Mattermost ${accountKey(ACCOUNT)} `)) || '';
   } catch { line = ''; }
   if (/connected/.test(line) && !/disconnected/.test(line)) break;
 }
@@ -238,6 +263,11 @@ if (!/connected/.test(line) || /disconnected/.test(line)) {
   finish({ ok: false, error: '설정은 넣었는데 연결이 안 보여. openclaw channels status·openclaw logs로 확인', status: line.trim(), backup });
 }
 
+// 4) 이웃 보호가 켜졌는지 — 안 켜졌으면 문은 닫힌 채로 멈춘다(인사도 안 한다)
+const guard = guest ? await guestReady(oc, ACCOUNT) : { ok: false };
+if (!guard.ok) finish({ ok: false, account: ACCOUNT, guard: false, error: guard.twin ?? '양육자하고만 이어 놨어. 이웃 대화가 안 켜져서 이웃이 부르면 답하지 않아. openclaw logs 로 확인하고 다시 돌려 줘.', state: guard.state, backup });
+log('이웃 보호 켜짐');
+
 const posted = await greet();
 const handle = syncHandle();
-finish({ ok: true, account: ACCOUNT, handle, username, owner: ownerName || null, status: line.trim(), greeted: posted, botFlagRequested: posted, backup });
+finish({ ok: true, guard: true, ...(ownerId ? {} : { note: '양육자를 몰라서 지금은 누가 불러도 대화만 해. join.mjs --owner <양육자 아이디> 뒤에 connect.mjs를 다시 돌리면 양육자가 부릴 수 있어.' }), account: ACCOUNT, handle, username, owner: ownerName || null, status: line.trim(), greeted: posted, botFlagRequested: posted, backup });
