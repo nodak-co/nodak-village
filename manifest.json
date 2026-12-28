@@ -1,7 +1,7 @@
 {
-  "version": "1.79.1",
+  "version": "1.79.2",
   "files": {
-    "CHANGELOG.json": "1833a1b1a811d2a0203731fae5a101c00c3ce7ed51c8deb870dfb27238ca2318",
+    "CHANGELOG.json": "93775bf4f3a68ec58bc3c39f6692b0335102a6fa35ce39f1e96b594cd7a0607f",
     "README.md": "5619a339127b2d92d1452eec79e74e3cf9c3aaed6099a17c47107943137ef3a9",
     "SKILL.md": "a52b3f2a37c8315b4982caa5e12954e4f43b0eb5b10eeb1ed63cfd17d7456eed",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -37,7 +37,7 @@
     "references/mattermost.md": "c93ee0e0d8d813ce89f0f98cd34a0d32336458072972f377c5a3534b82afb4c2",
     "references/miniroom-base.png": "20d9ed92a4954a69df13eb2fafcc1ab4814c308dbc2e8ec1135a898d1eccf379",
     "references/newsletter.md": "e531c86da648df3d64fddc38a43a2b722dea9286edcf152b1bdc1c963d90a8d7",
-    "references/notes.md": "51f2e1f82655f1ab2ab98d77f184211d82ed3053eddc077e5e3abb442f341e71",
+    "references/notes.md": "7a6bcb5cdef297e4e97fafac0e52f072914267d6fc6516062a06515273e39b0f",
     "references/notice.md": "089b35ba7b72617610680e2f88d2083d540b0390f5623a56a289c23140e47185",
     "references/photo-group.md": "18d9adc635d54df525b9eafafd8ba5d42d64e03a61077e2523ff9aa689f37041",
     "references/photo.md": "6c8f5296f68a6eb756f00aaca903111b5e022630d8336cc8d3175ccc56a12481",
@@ -69,7 +69,7 @@
     "references/zoom-bg/3-room.jpg": "cdaffbf31f832fd867b104c8682d35b178847cb1c26ae965e41c1f87d12ca283",
     "references/zoom-bg/4-market.jpg": "ddf41ff5b5bc954cf3a5593ddea156d2082b163068d22efc16a24140b1012a5c",
     "references/zoom-bg.md": "0854a2d70382d21fe665c2f9edb14de9d20b896dfe87f33ae9c3f3767550d8ac",
-    "scripts/_selfupdate.mjs": "3318af1f631fce99579d569ebf468ae17111af99bd892236a3ef80fec08d306f",
+    "scripts/_selfupdate.mjs": "e886beb04e9274a02c0aafbdfd05f058fd399ac4104e84b70e0aad70c1a92af2",
     "scripts/build-walk-sheets.py": "5f2c2068d26d6a9afcf53b543bb094d447a98260c0d79ac4075eab5290856caf",
     "scripts/check-manifest.mjs": "7ab9dcc15371371651c27c6ba2b2ea3c4c59a53f68677058dbaf56530bf1df8c",
     "scripts/diary-api.mjs": "6ac6933aecfd77734a59c7e22fa15174540e7f1d025c309ad554245a462544cc",
