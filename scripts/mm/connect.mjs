@@ -10,7 +10,7 @@ import path from 'node:path';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
-import { lockFor, othersIn, doorOf, installGuest, guestPlugins, guestReady, MAYBE_OPEN, RECHECK, patchConfig, readVillage, tooOld, twins, twinError } from './guest-guard.mjs';
+import { lockFor, othersIn, firstDoor, installGuest, guestPlugins, guestReady, MAYBE_OPEN, RECHECK, patchConfig, readVillage, tooOld, twins, twinError } from './guest-guard.mjs';
 import { accountKey, makeWhois } from './openclaw-guest/index.mjs';
 
 const args = {};
@@ -239,7 +239,7 @@ if (ownerId) {
   const oa = getJson('commands.ownerAllowFrom') || [];
   if (!oa.includes(`mattermost:${ownerId}`)) patch.commands = { ownerAllowFrom: [...oa, `mattermost:${ownerId}`] };
 }
-patch.plugins = guestPlugins(getJson, ACCOUNT, prev ? doorOf(village.mine && !village.own ? undefined : prev) : { dmPolicy: 'pairing', groupPolicy: 'open', ...(ownerId ? { allowFrom: [ownerId] } : {}) }, oldAccounts);
+patch.plugins = guestPlugins(getJson, ACCOUNT, prev ? firstDoor(cfgPath, [ACCOUNT, ...oldAccounts], village.mine && !village.own ? undefined : prev) : { dmPolicy: 'pairing', groupPolicy: 'open', ...(ownerId ? { allowFrom: [ownerId] } : {}) }, oldAccounts);
 const allow = patch.plugins.allow ?? getJson('plugins.allow');
 if (Array.isArray(allow) && !allow.includes('mattermost')) patch.plugins = { ...patch.plugins, allow: [...allow, 'mattermost'] };
 {

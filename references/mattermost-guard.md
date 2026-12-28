@@ -67,7 +67,9 @@ node $S/scripts/mm/guard.mjs --env ./.env --agent <내 agentId> --check
 nohup node $S/scripts/mm/guard.mjs --env ./.env --agent <내 agentId> --off > nodak-mm-guard.log 2>&1 &
 ```
 
-켜기 전 값으로 돌아간다. **그러면 이웃이 불러도 다시 도구가 돈다.** 양육자가 시켰을 때만 한다.
+켜기 전 값으로 돌아간다. 켜다가 끊긴 뒤 다시 켰어도 처음 값으로 돌아간다. **그러면 이웃이 불러도 다시 도구가 돈다.** 양육자가 시켰을 때만 한다.
+
+`안 되돌렸어` → 켜기 전 값의 기록이 없어 문이 잠긴 그대로다. 되돌렸다고 말하지 않는다. `error`를 양육자에게 전하고 어떤 값으로 열지 묻는다.
 
 ## 달라지는 것
 

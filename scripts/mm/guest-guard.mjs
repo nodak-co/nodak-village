@@ -23,6 +23,24 @@ export const othersIn = (account, ownerId) => [...new Set([...(account?.allowFro
 /** 되돌릴 때 쓸 원래 값 (없던 칸은 빠진다). 계정 칸 자체가 없었으면 none */
 export const doorOf = (account) => !account ? { none: true } : Object.fromEntries(Object.keys(lockFor('')).filter((k) => account?.[k] !== undefined).map((k) => [k, account[k]]));
 
+/** 우리가 잠근 그대로인 칸인가(우리는 여섯 값을 모두 적는다). 이 값은 켜기 전 값이 될 수 없다 */
+export const isLock = (cell) => Object.keys(lockFor('')).every((k) => cell?.[k] !== undefined) && cell.contextVisibility === 'allowlist' && readDoor({ on: true, door: cell }).closed;
+
+// 켜기 전 값은 문을 닫기 전에 오픈클로 설정 옆 파일에 남긴다 — 문만 닫힌 채 끊겨도 처음 값을 안 잃는다.
+// 플러그인 칸에 먼저 적지 않는 까닭: 플러그인이 못 뜨는 오픈클로에서는 그 설정과 함께 문까지 적용이 취소된다
+const doorFile = (cfgPath, account) => `${cfgPath}.nodak-mm-door-${accountKey(account)}.json`;
+export function saveDoor(cfgPath, account, before) {
+  const file = doorFile(cfgPath, account), tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(before), { mode: 0o600 });
+  fs.renameSync(tmp, file); // 쓰다가 끊겨도 반쪽 파일이 안 남는다
+}
+export const dropDoor = (cfgPath, account) => fs.rmSync(doorFile(cfgPath, account), { force: true });
+/** 켜기 전 문. 지금 칸이 우리가 잠근 것이면 남겨 둔 파일에서 찾고, 거기도 없으면 undefined (지어내지 않는다). names = 계정 이름과 옮기기 전 옛 이름들 */
+export function firstDoor(cfgPath, names, cell) {
+  if (!isLock(cell)) return doorOf(cell);
+  for (const name of names) try { const before = JSON.parse(fs.readFileSync(doorFile(cfgPath, name), 'utf8')); if (before && !isLock(before)) return before; } catch {}
+}
+
 /** 설정 한 칸. 안 적힌 칸은 undefined, 못 읽으면 멈춘다 — 못 읽은 걸 「없음」으로 보면 열린 계정을 놓친다 */
 export function readConfig(oc, key) {
   try { return JSON.parse(oc(['config', 'get', key, '--json'])); }
@@ -115,15 +133,16 @@ export function patchConfig(oc, patch) {
   }
 }
 
-/** plugins 칸에 더할 것. before 는 처음 잠글 때 값만 남긴다(플러그인을 못 깔았을 때도). drop = 지울 옛 계정 이름 */
+/** plugins 칸에 더할 것. before 는 처음 잠글 때 값만 남긴다(플러그인을 못 깔았을 때도). 모르면 비워 둔다. drop = 지울 옛 계정 이름 */
 export function guestPlugins(getJson, account, before, drop = []) {
   const saved = getJson(`plugins.entries.${PLUGIN}.config.accounts`) ?? {};
-  const kept = [account, ...drop].map((k) => saved[k]).find(Boolean); // 이름을 바꿔도 이어받는다
-  const allow = getJson('plugins.allow');
+  const kept = [account, ...drop].map((k) => saved[k]).find((s) => s?.before && !isLock(s.before)); // 이름을 바꿔도 이어받는다
+  const allow = getJson('plugins.allow'), stale = saved[account]?.before; // 기록에 잠긴 값이 있으면 지우고 적는다 — 설정은 합쳐지기 때문이다
+  const first = before ? { before: { ...Object.fromEntries(Object.keys(stale ?? {}).map((k) => [k, null])), ...before } } : stale ? { before: null } : {};
   return {
     entries: { [PLUGIN]: {
       enabled: true, llm: { allowAgentIdOverride: true }, // 이 봇의 에이전트가 쓰는 모델로 답하려고
-      config: { accounts: { ...Object.fromEntries(drop.map((k) => [k, null])), [account]: kept ?? { before } } },
+      config: { accounts: { ...Object.fromEntries(drop.map((k) => [k, null])), [account]: kept ?? first } },
     } },
     ...(Array.isArray(allow) && !allow.includes(PLUGIN) ? { allow: [...allow, PLUGIN] } : {}),
   };
