@@ -14,6 +14,7 @@
 // 안전: 양육자(.env NODAK_MM_OWNER_ID) 말은 내 CLI 평소 권한 그대로.
 //   다른 사람·봇 말은 대화만 — claude는 도구·설정·기억 없이 빈 폴더에서 띄우고, codex·--cmd는 띄우지 않고 정해진 안내만 단다.
 // 영화관: 집사가 영화관에서 말을 걸면 마을이 양육자 DM으로 신호를 보낸다. 신호를 받으면 이 프로그램이 owner-talk 으로 읽고, CLI가 지은 답을 저장한다. 매터모스트에는 아무것도 안 올린다
+//   도구를 모두 끌 수 있는 맥·리눅스의 claude 에서만 한다. codex·--cmd·윈도우는 까닭 한 줄만 기록하고 답하지 않는다
 // 토큰·비번은 찍지 않는다. node 22 이상(WebSocket 내장).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -169,21 +170,26 @@ const guestEnv = () => ({
   CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
 });
 
+// 도구를 모두 끄고 대화만 시킬 수 있나. codex엔 도구를 전부 끄는 옵션이 없고, --cmd는 막는 법을 모르고, 윈도우 셸은 빈 인자("")를 버린다
+const CAN_CLOSE = cli === 'claude' && process.platform !== 'win32';
+// stream-json 답에서 도구와 MCP가 정말 꺼졌는지 본다
+function closedAnswer(r) {
+  const events = r.out.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+  const init = events.find((e) => e.type === 'system' && e.subtype === 'init'), result = events.find((e) => e.type === 'result');
+  const closed = init?.tools?.length === 0 && init?.mcp_servers?.length === 0;
+  return { closed, ok: r.code === 0 && closed && result?.is_error === false, text: String(result?.result || '').trim() };
+}
+
 async function askGuest(prompt) {
-  // codex엔 도구를 전부 끄는 옵션이 없고, --cmd는 막는 법을 모르고, 윈도우 셸은 빈 인자("")를 버린다
-  if (cli !== 'claude' || process.platform === 'win32') return GUEST_NOTICE;
+  if (!CAN_CLOSE) return GUEST_NOTICE;
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'nodak-mm-guest-'));
   try {
     const r = await run('claude', guestArgs(), prompt, { cwd, env: guestEnv(), limit: 60e3 });
-    const events = r.out.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
-    const init = events.find((e) => e.type === 'system' && e.subtype === 'init');
-    const result = events.find((e) => e.type === 'result');
-    const closed = init?.tools?.length === 0 && init?.mcp_servers?.length === 0;
-    if (r.code !== 0 || !closed || result?.is_error !== false) {
+    const { closed, ok, text } = closedAnswer(r);
+    if (!ok) {
       log('이웃 턴 — 안내로 대신함', `code=${r.code} 도구꺼짐=${closed}`, r.err.slice(0, 200));
       return GUEST_NOTICE;
     }
-    const text = String(result.result || '').trim();
     if (/[\w.+-]+[@＠﹫][\w-]+\.\w/.test(text)) { log('이웃 턴 — 답에 이메일이 있어 안내로 대신함'); return GUEST_NOTICE; }
     return text.replace(/[@＠﹫]/g, '').trim(); // 이메일 검사 뒤에 뺀다 — 먼저 빼면 주소를 못 알아본다
   } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
@@ -250,8 +256,8 @@ const TALK_API = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '
 // 열쇠는 --env 로 받은 파일의 것. 그 파일이 .env 가 아니면 같은 폴더의 .env(다른 봇의 것일 수 있다)를 읽지 않게 빈 폴더에서 돌리고 열쇠를 환경변수로 넘긴다
 // 마을에서 답을 못 받은 것만 다시 한다. 같은 말의 답은 몇 번을 보내도 하나다
 async function ownerTalk(argv, input = '') {
-  const own = path.basename(envPath) === '.env', { NODAK_TALK_KEY = '', VILLAGE_KEY = '' } = readEnv();
-  if (!own && !NODAK_TALK_KEY) return { code: 1, out: '', err: '' };
+  const own = path.basename(envPath) === '.env', { NODAK_TALK_KEY = '', DIARY_KEY = '', VILLAGE_KEY = DIARY_KEY } = readEnv();
+  if (!own && !(NODAK_TALK_KEY && VILLAGE_KEY)) return { code: 1, out: '', err: '' };
   const cwd = own ? path.dirname(envPath) : fs.mkdtempSync(path.join(os.tmpdir(), 'nodak-mm-cinema-'));
   try {
     for (const wait of [3e3, 10e3, 0]) {
@@ -264,23 +270,10 @@ async function ownerTalk(argv, input = '') {
 
 // 답 짓기 — 세션을 잇지도 남기지도 않는다. 이 대화가 DM 대화에 섞이지 않게
 async function askCinema(prompt) {
-  const limit = 3 * 60e3, rules = CINEMA_RULES + ownerSoul();
-  if (cli === 'claude') {
-    // 윈도우 셸은 빈 인자("")를 버려서 도구 끄기를 못 넣는다. 그때는 -p 의 평소 권한 그대로
-    const closed = process.platform === 'win32' ? [] : ['--tools', '', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}'];
-    const r = await run('claude', ['-p', '--output-format', 'json', '--no-session-persistence', '--append-system-prompt', rules, ...closed], prompt, { limit });
-    try { const j = JSON.parse(r.out); return r.code === 0 && !j.is_error ? String(j.result || '').trim() : ''; } catch { return ''; }
-  }
-  const full = `${rules}\n\n${prompt}`;
-  if (cli === 'codex') {
-    const outFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'nodak-mm-cinema-')), 'answer.txt');
-    try {
-      const r = await run('codex', ['exec', '--skip-git-repo-check', '--ephemeral', '--sandbox', 'read-only', '-o', outFile, '-'], full, { limit });
-      return r.code === 0 ? fs.readFileSync(outFile, 'utf8').trim() : '';
-    } catch { return ''; } finally { fs.rmSync(path.dirname(outFile), { recursive: true, force: true }); }
-  }
-  const r = await run(String(args.cmd), [], full, { shell: true, limit });
-  return r.code === 0 ? r.out.trim() : '';
+  const r = await run('claude', ['-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--append-system-prompt', CINEMA_RULES + ownerSoul(),
+    '--tools', '', '--strict-mcp-config', '--settings', '{"disableAllHooks":true}'], prompt, { limit: 3 * 60e3 });
+  const { ok, text } = closedAnswer(r);
+  return ok ? text : '';
 }
 
 // 기다리는 대화를 모두 읽고 답한다. 답하는 사이 집사가 말을 더 했으면 새 말까지 다시 읽는다. 같은 말의 답은 한 번만 짓는다. 기록에는 결과만 적고 대화는 안 적는다
@@ -292,8 +285,9 @@ async function answerCinema(signaled) {
     if (list.code !== 0) { if (signaled) log('영화관 — 못 읽음. owner-talk 을 직접 돌려 까닭을 봐 줘'); return; }
     for (const [, id] of list.out.matchAll(/^owner-talk read (\S+)$/gm)) {
       const read = await ownerTalk(['read', id]);
+      if (read.code !== 0) { log('영화관 — 대화를 안 열었음. owner-talk read 를 직접 돌려 까닭을 봐 줘'); continue; }
       const [tail, n] = read.out.match(/\n답할 말 #(\d+) → [^\n]*\n$/) || [];
-      if (read.code !== 0 || !n || tried.has(`${id} ${n}`)) continue;
+      if (!n || tried.has(`${id} ${n}`)) continue;
       tried.add(`${id} ${n}`);
       const answer = await askCinema(read.out.slice(0, -tail.length));
       if (!answer || /^NO_REPLY$/i.test(answer)) { log('영화관 — CLI가 답을 못 지음'); continue; }
@@ -356,7 +350,13 @@ function takeGuestTurn(thread, sender, isBot, now) {
   return true;
 }
 
+let cinemaOffLogged = false;
 async function handleCinema(signaled) {
+  if (!CAN_CLOSE) {
+    if (signaled && !cinemaOffLogged) log('영화관 — 저절로 답하기를 껐음. 여기서는 CLI의 도구를 모두 끌 수 없어. 양육자가 「영화관 답해줘」라고 부르면 답해 (references/mattermost-cli.md)');
+    cinemaOffLogged ||= signaled;
+    return;
+  }
   while (busy.owner >= MAX) await new Promise((r) => setTimeout(r, 1000));
   busy.owner++;
   try { await answerCinema(signaled); } finally { busy.owner--; }

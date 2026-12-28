@@ -6,6 +6,4 @@ const argv = process.argv.slice(2);
 const input = fs.readFileSync(0, 'utf8');
 fs.appendFileSync(path.join(path.dirname(process.env.HOME), 'calls.jsonl'), JSON.stringify({ bin: 'codex', argv, input, cwd: process.cwd() }) + '\n');
 console.log(JSON.stringify({ type: 'thread.started', thread_id: 'codex-thread-1' }));
-const mode = path.join(path.dirname(process.env.HOME), 'claude-mode'), said = fs.existsSync(mode) && fs.readFileSync(mode, 'utf8').startsWith('say:') ? fs.readFileSync(mode, 'utf8').slice(4) : '';
-if (said) fs.writeFileSync(argv[argv.indexOf('-o') + 1], said);
-else fs.writeFileSync(argv[argv.indexOf('-o') + 1], `HEARD<${input}>\n${fs.readFileSync('.env', 'utf8')}`);
+fs.writeFileSync(argv[argv.indexOf('-o') + 1], `HEARD<${input}>\n${fs.readFileSync('.env', 'utf8')}`);

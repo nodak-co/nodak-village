@@ -11,13 +11,15 @@ import { fileURLToPath } from "node:url";
 
 const API = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../scripts/village-api.mjs");
 const TALK = "11111111-2222-4333-8444-55555555abcd", KEY = "dk_" + "t".repeat(32), VILLAGE = "dk_" + "v".repeat(32), BODY = "아무에게도말안한이야기", ANSWER = "나도그장면이좋았어";
+const BOT_ID = "aaaaaaaa-1111-4111-8111-111111111111", OTHER_ID = "bbbbbbbb-2222-4222-8222-222222222222";
 
 // 가짜 마을: 서버(api/_mytalk.js)처럼 같은 번호·같은 글은 한 번만 저장하고, 같은 번호·다른 글은 409 changed, 더 새로운 집사의 말이 있으면 409 newer
-let messages, calls, fault, onRead;
+let messages, calls, fault, onRead, me, theirs, asked; // me = 마을 열쇠로 물었을 때의 내 봇 ID, theirs = 대화에 적힌 봇 ID, asked = whoami 에 온 열쇠
 const srv = http.createServer((q, s) => {
   let raw = "";
   q.on("data", (d) => (raw += d)).on("end", () => {
     const b = JSON.parse(raw || "{}"), send = (code, o) => { s.writeHead(code, { "content-type": "application/json" }); s.end(JSON.stringify(o)); };
+    if (b.whoami) { asked.push(b.key); return fault?.op === "whoami" ? send(fault.status, {}) : send(200, { house: { mainBot: { name: "단추" } }, botId: me }); }
     if (!q.url.endsWith("?mytalk")) return b.op === "todo" ? send(200, { ok: true, asks: [], talks: [], market: null, alerts: [], movein: [] }) : send(200, {});
     calls.push(b);
     const f = fault?.op === b.op ? fault : null;
@@ -29,7 +31,7 @@ const srv = http.createServer((q, s) => {
     if (b.talk !== TALK) return send(404, { error: "없음" });
     if (b.op === "read") {
       const all = messages.filter((m) => !b.before || m.n < b.before).slice(-200);
-      send(200, { ok: true, talk: { id: TALK, title: "라라랜드", place: "영화관", bot: { name: "단추" } }, messages: all }); return onRead?.();
+      send(200, { ok: true, talk: { id: TALK, title: "라라랜드", place: "영화관", bot: { id: theirs, name: "단추" } }, messages: all }); return onRead?.();
     }
     const had = messages.find((m) => m.id === b.id);
     if (messages[b.to - 1]?.role !== "me") return send(400, { error: "to" });
@@ -44,9 +46,9 @@ const say = (role, text, id = `x${messages.length}`) => { const m = { n: message
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const homes = [];
 test.after(() => { srv.close(); for (const h of homes) fs.rmSync(h, { recursive: true, force: true }); });
-test.beforeEach(() => { messages = []; calls = []; fault = null; onRead = null; say("me", BODY); });
+test.beforeEach(() => { messages = []; calls = []; fault = null; onRead = null; me = theirs = BOT_ID; asked = []; say("me", BODY); });
 const home = () => { const h = fs.mkdtempSync(path.join(os.tmpdir(), "owner-")); homes.push(h); return h; };
-const run = (args, { input = "", env = { NODAK_TALK_KEY: KEY }, cwd = home(), HOME = cwd } = {}) => new Promise((ok) => {
+const run = (args, { input = "", env = { NODAK_TALK_KEY: KEY, VILLAGE_KEY: VILLAGE }, cwd = home(), HOME = cwd } = {}) => new Promise((ok) => {
   const c = spawn(process.execPath, [API, ...args], { cwd, env: { PATH: process.env.PATH, HOME, TMPDIR: cwd, DIARY_API: `http://127.0.0.1:${srv.address().port}`, VILLAGE_AUTO_UPDATE: "0", ...env } });
   let out = "", err = ""; c.stdout.on("data", (d) => (out += d)); c.stderr.on("data", (d) => (err += d));
   c.on("close", (code) => { for (const k of [KEY, VILLAGE]) assert.ok(!(out + err).includes(k), "열쇠가 출력에 나옴"); for (const t of [BODY, ANSWER]) assert.ok(!err.includes(t), "대화가 오류 출력에 나옴"); ok({ code, out, err }); });
@@ -82,7 +84,7 @@ test("보내는 순간에 새 말이 오면 저장하지 않고, 다시 읽어 �
 });
 test("집사가 하지 않은 말의 번호에는 답하지 않는다", async () => { await reply(); for (const n of [2, 9]) assert.notEqual((await reply(n)).code, 0); assert.equal(bots().length, 1); });
 test("열쇠가 거절되면 새로 받으라고 하고 답을 보내지 않는다", async () => {
-  const env = { NODAK_TALK_KEY: "dk_" + "z".repeat(32) };
+  const env = { NODAK_TALK_KEY: "dk_" + "z".repeat(32), VILLAGE_KEY: VILLAGE };
   for (const args of [["owner-talk"], ["owner-talk", "read", TALK], ["owner-talk", "reply", TALK, "1"]]) { const r = await run(args, { env, input: ANSWER }); assert.notEqual(r.code, 0); assert.match(r.err, /새로 받기/); }
   fault = { op: "say", status: 403 }; assert.match((await reply()).err, /새로 받기/); assert.equal(bots().length, 0);
 });
@@ -138,9 +140,19 @@ test("비어 있거나 모양이 다른 대화 열쇠는 보내지 않는다", a
 test("집사가 대화에 열쇠를 붙여 넣었어도 읽을 때 가린다", async () => { say("me", `이거 ${KEY} 랑 ${VILLAGE}`); const r = await run(["owner-talk", "read", TALK]); assert.equal(r.code, 0); assert.match(r.out, /열쇠 가림/); });
 test("아주 긴 대화를 천천히 받아도 끝까지 나온다", async () => {
   messages = []; for (let i = 1; i <= 30; i++) say("me", "가".repeat(4000));
-  const cwd = home(), c = spawn("sh", ["-c", '"$0" "$@" | (sleep 1; cat)', process.execPath, API, "owner-talk", "read", TALK], { cwd, env: { PATH: process.env.PATH, HOME: cwd, DIARY_API: `http://127.0.0.1:${srv.address().port}`, VILLAGE_AUTO_UPDATE: "0", NODAK_TALK_KEY: KEY } });
+  const cwd = home(), c = spawn("sh", ["-c", '"$0" "$@" | (sleep 1; cat)', process.execPath, API, "owner-talk", "read", TALK], { cwd, env: { PATH: process.env.PATH, HOME: cwd, DIARY_API: `http://127.0.0.1:${srv.address().port}`, VILLAGE_AUTO_UPDATE: "0", NODAK_TALK_KEY: KEY, VILLAGE_KEY: VILLAGE } });
   let out = ""; c.stdout.setEncoding("utf8").on("data", (d) => (out += d)); await new Promise((r) => c.on("close", r)); assert.match(out, /답할 말 #30/);
 });
 test("지금 폴더의 .env 를 읽을 수 없어도 todo 는 된다", { skip: process.getuid?.() === 0 }, async () => {
   const cwd = folder("X=1"); fs.chmodSync(path.join(cwd, ".env"), 0); const r = await run(["todo"], { env: { VILLAGE_KEY: VILLAGE }, cwd }); assert.equal(r.code, 0, r.err); assert.match(r.out, /확인하지 못했어/);
 });
+// 내 봇인지는 ID 로만 가른다. 이름은 늘 같은 「단추」다
+for (const [name, mine, his, why] of [["다른 봇의 대화", BOT_ID, OTHER_ID, /다른 봇의 대화/], ["마을이 내 봇 ID 를 안 줌", undefined, BOT_ID, /확인할 수 없/], ["대화에 봇 ID 가 없음", BOT_ID, undefined, /확인할 수 없/], ["ID 모양이 아님", "단추", "단추", /확인할 수 없/]]) {
+  test(`${name}: 내용을 보이지 않고 답도 저장하지 않는다`, async () => {
+    me = mine; theirs = his; const r = await run(["owner-talk", "read", TALK]); assert.notEqual(r.code, 0); assert.equal(r.out, ""); assert.match(r.err, why); assert.ok(!r.err.includes("라라랜드"));
+    const w = await reply(); assert.notEqual(w.code, 0); assert.match(w.err, why); assert.ok(!calls.some((c) => c.op === "say")); assert.equal(bots().length, 0);
+  });
+}
+test("마을 열쇠가 없으면 대화를 묻지도 않는다", async () => { for (const r of [await run(["owner-talk", "read", TALK], { env: { NODAK_TALK_KEY: KEY } }), await reply(1, ANSWER, { env: { NODAK_TALK_KEY: KEY } })]) { assert.notEqual(r.code, 0); assert.match(r.err, /확인할 수 없/); } assert.equal(calls.length, 0); });
+test("ID 는 대소문자를 가리지 않고, 두 열쇠는 서로의 자리에 보내지 않는다", async () => { theirs = BOT_ID.toUpperCase(); assert.equal((await run(["owner-talk", "read", TALK])).code, 0); assert.deepEqual(asked, [VILLAGE]); assert.ok(calls.every((c) => c.key === KEY)); });
+test("내 봇 ID 를 묻다 서버가 실패하면 나중에 다시 하라고 한다", async () => { fault = { op: "whoami", status: 503 }; const r = await run(["owner-talk", "read", TALK]); assert.notEqual(r.code, 0); assert.match(r.err, /답을 못 받았어/); assert.equal(calls.length, 0); });

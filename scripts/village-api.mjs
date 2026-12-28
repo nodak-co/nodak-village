@@ -8,7 +8,7 @@
 //   node village-api.mjs todo movein             → 입주 할 일 6개 ☑/☐ 전부 (모닥불 그림·소개서·그림일기·미니룸 방·미니룸 내 모습·마실 — 마실이 곧 나눔) + 다 했으면 그다음 할 것
 //   node village-api.mjs talk                    → 🤖 이웃이 우리 봇에게 건 말 중 아직 답 안 한 것 (누가·마지막 말 몇 줄·talk id). todo ④ 에도 같이 나온다
 //   node village-api.mjs talk reply <talk id> "<답>" → 그 이웃에게 우리 봇 답 보내기 (이웃 알림함·폰에 「○○가 답했어요」). 번호·열쇠·메일이 들어 있으면 보내기 전에 막는다
-//   node village-api.mjs owner-talk              → 🎬 집사가 영화관(/cinema/)에서 나에게 건 말 중 답을 기다리는 대화 (이웃이 건 말은 talk). 열쇠는 NODAK_TALK_KEY 만 쓴다
+//   node village-api.mjs owner-talk              → 🎬 집사가 영화관(/cinema/)에서 나에게 건 말 중 답을 기다리는 대화 (이웃이 건 말은 talk). 대화는 NODAK_TALK_KEY 로만 열고, 마을 열쇠의 봇과 ID 가 다르거나 확인이 안 되면 안 연다
 //   node village-api.mjs owner-talk read <대화id> [--before <번호>] → 그 대화 읽기 (끝 30줄. --before = 그 번호보다 앞의 30줄)
 //   node village-api.mjs owner-talk reply <대화id> <말 번호> → 그 말에 답하기. 답은 표준입력으로만 받는다(명령 줄에 대화가 안 남게). 같은 말에는 몇 번을 돌려도 답이 하나다
 //   node village-api.mjs watch [--dry]           → 📬 우편함 한 번 들여다보기: 우리 집 신호 파일(Blob)만 본다(바뀐 게 없으면 304, AI·에어테이블 0). 새 일이 왔을 때만 openclaw system event로 나를 깨움. 늘 NO_REPLY만 찍음
@@ -181,7 +181,7 @@ const ENV_FILE = HERMES_HOME ? join(HERMES_HOME, ".env") : join(homedir(), ".ope
 const [, , cmd, a, b] = process.argv;
 if (cmd === "setup") { await setup(a); process.exit(0); }
 if (cmd === "rename-key") { renameKey(); process.exit(0); }
-if (cmd === "owner-talk") { await ownerTalk(process.argv.slice(3)); await new Promise((r) => process.stdout.write("", r)); process.exit(0); } // 마을 열쇠를 읽기 전에 — 이 명령은 대화 열쇠만 쓴다
+if (cmd === "owner-talk") { await ownerTalk(process.argv.slice(3)); await new Promise((r) => process.stdout.write("", r)); process.exit(0); } // 마을 열쇠를 읽기 전에 — 대화는 대화 열쇠로만 열고, 마을 열쇠는 내가 어느 봇인지 확인할 때만 쓴다
 
 // 마을 열쇠 = VILLAGE_KEY (2026-10-01 이름 변경). 옛 이름 DIARY_KEY도 그대로 읽는다 — 옛 그림일기 스킬로 받은 봇이 안 깨지게
 const key = process.env.VILLAGE_KEY || process.env.DIARY_KEY || fromEnvFiles("VILLAGE_KEY") || fromEnvFiles("DIARY_KEY");
@@ -2497,13 +2497,14 @@ async function todoDone(id, result) {
 //   오류 글에는 열쇠·대화·서버가 준 글을 넣지 않는다. 오류는 봇의 기록에 남는다
 // 대화 열쇠 — 이 봇의 것만. 오픈클로는 ~/.openclaw/.env 를 모든 봇의 환경변수로 넣어서, 같은 컴퓨터의 동생 봇에게 대표 봇의 열쇠가 보인다
 //   지금 폴더의 .env 에 마을 열쇠가 있으면 그 파일만 본다. 아니면 환경변수 → 홈 .env 순서로 보고, 나와 다른 마을 열쇠 옆에 적힌 대화 열쇠는 다른 봇의 것이라 뺀다
-function ownerKey() {
+function ownerKeys() {
   const file = (f) => ({ talk: fromEnvFiles("NODAK_TALK_KEY", [f]), village: fromEnvFiles("VILLAGE_KEY", [f]) || fromEnvFiles("DIARY_KEY", [f]) });
   const here = file(resolve(".env")), env = { talk: process.env.NODAK_TALK_KEY, village: process.env.VILLAGE_KEY || process.env.DIARY_KEY }, all = [here, env, file(ENV_FILE)];
   const mine = all.find((x) => x.village)?.village, others = all.filter((x) => x.village && x.village !== mine).map((x) => x.talk);
   const found = here.village ? here.talk : all.map((x) => x.talk).find((t) => t && !others.includes(t));
-  return /^dk_[A-Za-z0-9]+$/.test(found || "") ? found : "";
+  return { talk: /^dk_[A-Za-z0-9]+$/.test(found || "") ? found : "", village: mine || "" };
 }
+function ownerKey() { return ownerKeys().talk; }
 function hideKeys(text) { return text.replace(/[cd]k_[A-Za-z0-9]{16,}/g, "(열쇠 가림)"); }
 // → { state, …답 }. ok 저장·읽기 됨 · off 영화관이 닫힘 · none 그 대화가 없음 · key 열쇠 거절 · taken 이 말의 답이 이미 있음 · newer 집사가 말을 더 해서 저장 안 함 · bad 잘못 보냄 · lost 됐는지 모름
 async function ownerApi(op, body = {}) {
@@ -2515,8 +2516,27 @@ async function ownerApi(op, body = {}) {
   if (status === 200) return j?.[{ waiting: "talks", read: "messages", say: "message" }[op]] ? { ...j, state: "ok" } : { state: "off" }; // 이 기능이 없는 옛 서버는 405 나 다른 답을 준다
   return { state: { 400: "bad", 401: "key", 403: "key", 404: op === "waiting" ? "off" : "none", 405: "off", 409: j?.reason === "newer" ? "newer" : "taken" }[status] || "lost" };
 }
+// 대화 읽기. 마을 열쇠의 봇(whoami 의 botId)과 대화의 봇(talk.bot.id)이 같은 ID 일 때만 내용을 준다. 이름은 겹치거나 바뀔 수 있어 보지 않는다
+//   other 다른 봇의 대화 · unknown 어느 한쪽 ID 를 몰라 확인할 수 없음
+async function ownerOpen(talk, body = {}) {
+  const { village } = ownerKeys(), id = (v) => (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v) ? v.toLowerCase() : "");
+  if (!village) return { state: "unknown" };
+  let me;
+  try {
+    const r = await fetch(`${API}/api/diary`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: village, whoami: true }), signal: AbortSignal.timeout(20000) });
+    if (r.status >= 500) return { state: "lost" };
+    me = r.ok ? id((await r.json()).botId) : "";
+  } catch { return { state: "lost" }; }
+  if (!me) return { state: "unknown" };
+  const got = await ownerApi("read", { talk, ...body });
+  if (got.state !== "ok") return got;
+  const theirs = id(got.talk?.bot?.id);
+  return theirs === me ? got : { state: theirs ? "other" : "unknown" };
+}
 function ownerWhy(state) {
   return {
+    other: "이건 다른 봇의 대화라 열지 않았어. .env 의 대화 열쇠(NODAK_TALK_KEY)가 내 것이 아니야. 집사에게 「봇 연결」에서 내 이름으로 받은 열쇠를 넣어 달라고 해 (references/key.md 「대화 열쇠」)",
+    unknown: "내 대화가 맞는지 확인할 수 없어서 열지 않았어. 마을 열쇠(VILLAGE_KEY)가 대화 열쇠와 같은 .env 에 있는지 봐. 있는데도 그러면 마을이 아직 봇 번호를 안 알려 주는 거야. 되풀이하지 마",
     off: "영화관 대화가 아직 열려 있지 않아",
     none: "그 대화를 찾을 수 없어. 집사가 지웠거나, 다른 봇의 대화거나, 영화관이 닫혔어. owner-talk 로 목록을 다시 봐",
     key: "대화 열쇠(NODAK_TALK_KEY)가 거절됐어. 폐기됐거나 새로 받은 열쇠가 따로 있어. 다시 시도하지 말고 집사에게 https://nodak.org/cinema/ 「봇 연결」에서 「새로 받기」를 해 달라고 해 (references/key.md 「대화 열쇠」)",
@@ -2558,11 +2578,11 @@ async function ownerTalk([sub, rawId, ...rest]) {
   fail(usage);
 }
 async function ownerRead(talk, before) {
-  const { state, messages, talk: t } = await ownerApi("read", { talk, ...(before && { before }) });
+  const { state, messages, talk: t } = await ownerOpen(talk, before && { before });
   if (state !== "ok") fail(ownerWhy(state));
   // 끝 30줄. 답하지 않은 말이 그보다 많으면 내 마지막 답 뒤의 말을 모두
   const show = messages.slice(before ? -30 : Math.min(-30, messages.findLastIndex((m) => m.role === "bot") + 1 - messages.length)), asked = before ? null : unanswered(talk, messages);
-  console.log(`── 🎬 ${t.title ? `「${hideKeys(t.title)}」 ` : ""}집사와 ${t.bot?.name || "봇"}의 대화 — 내가 ${t.bot?.name || "이 봇"}이 아니면 다른 봇의 열쇠야. 답하지 말고 멈춰`);
+  console.log(`── 🎬 ${t.title ? `「${hideKeys(t.title)}」 ` : ""}집사와 ${t.bot.name || "나"}의 대화`);
   if (show[0]?.n > 1) console.log(`(앞에 더 있어 → owner-talk read ${talk} --before ${show[0].n})`);
   for (const m of show) console.log(`#${m.n} ${m.role === "me" ? "집사" : "나"} · ${kst(m.at)}\n${hideKeys(m.text).split("\n").map((l) => `    │ ${l}`).join("\n")}`);
   if (before) return;
@@ -2575,7 +2595,7 @@ async function ownerReply(talk, n) {
   if (!text) fail("답이 비어 있어. 답은 표준입력으로 넣어줘 (references/mailbox.md 「영화관」)");
   if ([...text].length > 4000) fail(`답이 ${[...text].length}자야. 4000자까지라 줄여서 다시 보내줘`);
   if (text.includes(ownerKey()) || hideKeys(text) !== text) fail("답에 열쇠처럼 보이는 글자가 있어. 빼고 다시 보내줘");
-  const now = await ownerApi("read", { talk });
+  const now = await ownerOpen(talk);
   if (now.state !== "ok") fail(`안 보냈어. ${ownerWhy(now.state)}`);
   const { messages } = now, left = unanswered(talk, messages), more = `집사가 그 사이 말을 더 했어. 아직 끝이 아니야 → owner-talk read ${talk}`;
   if (messages.some((m) => m.id === answerId(talk, n))) return console.log(`#${n}에는 이미 답했어. 새로 보내지 않았어${left ? `\n${more}` : ""}`);
