@@ -273,8 +273,11 @@ describe('돌고 있는 게이트웨이에 적용됐는지', { concurrency: 4 },
     if (mode === 'held') { const c = b.cfg(); c.channels.mattermost.accounts[ACCT].groupPolicy = 'open'; fs.writeFileSync(path.join(b.home, 'running.json'), JSON.stringify(c)); }
     unsure(b, await b.run('guard.mjs', ['--check'], mode));
   });
+  test('설정을 넣는 명령이 다른 일을 기다리다 시간이 넘어도 열려 있을 수 있다고 말한다', async () => {
+    const b = bot(open()), r = await b.run('guard.mjs', [], 'stuck'); assert.deepEqual(door(b.account()), LOCKED); unsure(b, r);
+  });
   test('확인: 켠 적 없는 봇은 꺼져 있다고 하고, 닫혔다고 하지 않는다', async () => {
-    const b = bot(open()), r = await b.run('guard.mjs', ['--check']); assert.equal(r.ok, false, r.o); assert.match(r.error, /열려 있/); assert.match(r.error, /이웃 보호 켜줘/); assert.doesNotMatch(r.o, SHUT);
+    const b = bot(open()), r = await b.run('guard.mjs', ['--check']); assert.equal(r.ok, false, r.o); assert.match(r.error, /안 켜져/); assert.match(r.error, /이웃 보호 켜줘/); assert.doesNotMatch(r.o, SHUT);
   });
   for (const mode of ['noinstall', 'deaf']) test(`문이 막힌 걸 확인했고 이웃 대화만 안 되면 막혔다고 말한다 (${mode})`, async () => {
     const b = bot(open()), r = await b.run('guard.mjs', [], mode); assert.equal(r.ok, false, r.o); assert.match(r.error, /닫혀 있/); assert.doesNotMatch(r.error, OPEN);

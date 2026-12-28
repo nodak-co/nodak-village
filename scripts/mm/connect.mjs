@@ -263,9 +263,9 @@ if (!/connected/.test(line) || /disconnected/.test(line)) {
   finish({ ok: false, error: '설정은 넣었는데 연결이 안 보여. openclaw channels status·openclaw logs로 확인', status: line.trim(), backup });
 }
 
-// 4) 이웃 보호가 켜졌는지 — 안 켜졌으면 문은 닫힌 채로 멈춘다(인사도 안 한다)
-const guard = guest ? await guestReady(oc, ACCOUNT) : { ok: false };
-if (!guard.ok) finish({ ok: false, account: ACCOUNT, guard: false, error: guard.twin ?? '양육자하고만 이어 놨어. 이웃 대화가 안 켜져서 이웃이 부르면 답하지 않아. openclaw logs 로 확인하고 다시 돌려 줘.', state: guard.state, backup });
+// 4) 이웃 보호가 켜졌는지 돌고 있는 게이트웨이에게 묻는다 — 안 켜졌으면 인사하지 않고 멈춘다
+const guard = await guestReady(oc, ACCOUNT, guest);
+if (!guard.ok) finish({ ok: false, account: ACCOUNT, guard: false, error: guard.error, state: guard.state, backup });
 log('이웃 보호 켜짐');
 
 const posted = await greet();

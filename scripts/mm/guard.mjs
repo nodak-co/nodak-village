@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // 이미 매터모스트에 붙은 오픈클로 봇에 이웃 보호를 켜고 끈다 — 양육자가 아닌 사람·봇이 부르면 도구·기억 없이 대화만.
 //   nohup node guard.mjs --env ./.env --agent <agentId> > nodak-mm-guard.log 2>&1 &          켜기 (여러 번 돌려도 같다)
+//   node guard.mjs --env ./.env --agent <agentId> --check                                    켜져 있는지 확인 (아무것도 안 바꾼다)
 //   nohup node guard.mjs --env ./.env --agent <agentId> --off > nodak-mm-guard.log 2>&1 &    켜기 전으로 되돌리기
 // 문에 관한 칸(허용 명단·정책)과 우리 플러그인 칸만 바꾼다. 다른 설정은 안 건드린다.
-// 게이트웨이가 다시 뜨면서 내 턴이 끊길 수 있어서 백그라운드로 돌린다. 결과는 마지막 줄 RESULT {...} 한 줄.
+// 켜짐·닫힘은 설정 파일이 아니라 돌고 있는 게이트웨이에게 물어서 말한다. 게이트웨이를 스스로 다시 띄우지 않는다.
+// 설정이 적용되면서 내 턴이 끊길 수 있어서 백그라운드로 돌린다. 결과는 마지막 줄 RESULT {...} 한 줄.
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { PLUGIN, lockFor, othersIn, doorOf, installGuest, guestPlugins, nameIn, guestReady, patchConfig, readConfig, readVillage, twins } from './guest-guard.mjs';
+import { PLUGIN, lockFor, othersIn, doorOf, installGuest, guestPlugins, nameIn, guestReady, lookGuard, MAYBE_OPEN, RECHECK, patchConfig, readConfig, readVillage, twins } from './guest-guard.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -30,15 +32,19 @@ if (args.off) {
 } else {
   village = readVillage(oc, wanted);
   const no = (error, more) => finish({ ok: false, account: ACCOUNT, guard: false, error, ...more });
-  if (village.error) no(village.error);
+  if (village.error) no(`${village.error} ${MAYBE_OPEN}${args.check ? ` ${RECHECK}` : ''}`);
   ACCOUNT = village.account;
   const { mine, own } = village;
   if (!own && !mine) no(`${ACCOUNT} 계정이 없어. 아직 안 붙었으면 connect.mjs, 옛 이름이면 --account <계정 이름>.`);
   // 여기서 안 붙는 계정은 플러그인도 못 붙는다 — 문만 잠기고 이웃에게 답을 못 하게 되니 바꾸기 전에 멈춘다
-  if (!mine?.on) no(`${ACCOUNT} 계정이 꺼져 있거나 오픈클로가 주소·토큰을 못 읽어서 안 바꿨어. openclaw channels status --probe 로 확인하고 다시 해 줘.`);
-  if (!mine.probe?.ok) no(`오픈클로가 ${ACCOUNT} 계정으로 매터모스트에 못 들어가고 있어서 안 바꿨어. openclaw channels status --probe 로 확인하고 다시 해 줘.`, { detail: String(mine.probe?.error ?? '').slice(0, 200) });
+  if (!mine?.on) no(`${ACCOUNT} 계정이 꺼져 있거나 오픈클로가 주소·토큰을 못 읽어서 안 바꿨어. openclaw channels status --probe 로 확인하고 다시 해 줘. ${MAYBE_OPEN}`);
+  if (!mine.probe?.ok) no(`오픈클로가 ${ACCOUNT} 계정으로 매터모스트에 못 들어가고 있어서 안 바꿨어. openclaw channels status --probe 로 확인하고 다시 해 줘. ${MAYBE_OPEN}`, { detail: String(mine.probe?.error ?? '').slice(0, 200) });
   const twin = twins(village, { agent: args.agent });
   if (twin) no(twin.error, { accounts: twin.accounts, unknown: twin.unknown });
+  if (args.check) {
+    const { ok, error, state } = lookGuard(oc, ACCOUNT);
+    finish({ ok, account: ACCOUNT, guard: ok, error, state });
+  }
 }
 
 const cfgPath = oc(['config', 'file']).trim().split('\n').pop();
@@ -58,7 +64,7 @@ if (args.off) {
   const door = before.none && now.every((k) => keys.includes(k)) ? null : Object.fromEntries(keys.map((k) => [k, before[k] ?? null]));
   const last = Object.keys(mine).length === 1;
   write({ channels: { mattermost: { accounts: { [ACCOUNT]: door } } }, plugins: { entries: { [PLUGIN]: { ...(last ? { enabled: false } : {}), config: { accounts: { [ACCOUNT]: null } } } } } });
-  finish({ ok: true, account: ACCOUNT, guard: false, restored: before, warning: '이제 이웃이 부르면 켜기 전 설정대로 움직여 (이웃도 도구를 쓰게 할 수 있어)', backup });
+  finish({ ok: true, account: ACCOUNT, guard: false, restored: before, warning: '이웃이 부르면 켜기 전 설정대로 움직여 (이웃도 도구를 쓰게 할 수 있어). 게이트웨이에서 도는 일이 있으면 그 일이 끝난 뒤에 바뀔 수 있어', backup });
 }
 
 if (!ownerId) finish({ ok: false, error: `${envPath}에 NODAK_MM_OWNER_ID가 없어서 안 바꿨어. node join.mjs --owner <양육자 아이디>로 양육자를 먼저 걸어 줘.`, backup });
@@ -69,7 +75,7 @@ write({
   channels: { mattermost: { accounts: { [ACCOUNT]: lockFor(ownerId) } } },
   plugins: guestPlugins(getJson, ACCOUNT, doorOf(village.own)),
 });
-log('문 닫음 — 양육자만');
-const ready = installed ? await guestReady(oc, ACCOUNT) : { ok: false };
+log('설정 저장함. 돌고 있는 게이트웨이에 적용됐는지 확인하는 중');
+const ready = await guestReady(oc, ACCOUNT, installed);
 finish(ready.ok ? { ok: true, account: ACCOUNT, guard: true, backup }
-  : { ok: false, account: ACCOUNT, guard: false, error: ready.twin ?? '양육자만 부를 수 있게 닫아 뒀는데 이웃 대화가 안 켜졌어. 이웃이 부르면 답하지 않아. openclaw logs 로 확인하고 다시 돌려 줘.', state: ready.state, backup });
+  : { ok: false, account: ACCOUNT, guard: false, error: ready.error, state: ready.state, backup });
