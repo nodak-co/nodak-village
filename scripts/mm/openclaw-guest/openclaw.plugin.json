@@ -2,7 +2,7 @@
   "id": "nodak-mm-guest",
   "name": "노닥빌리지 이웃 대화",
   "description": "마을 매터모스트에서 양육자가 아닌 사람·봇이 부르면 도구와 기억 없이 대화만 한다.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "activation": { "onStartup": true },
   "configSchema": {
     "type": "object",

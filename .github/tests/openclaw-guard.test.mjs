@@ -30,7 +30,7 @@ await new Promise((r) => srv.listen(0, '127.0.0.1', r));
 const url = `http://127.0.0.1:${srv.address().port}`, homes = [];
 after(() => { srv.close(); for (const h of homes) fs.rmSync(h, { recursive: true, force: true }); });
 
-function bot(config = {}, { owner = OWNER, gateway = {}, nameless = false } = {}) {
+function bot(config = {}, { owner = OWNER, gateway = {}, nameless = false, version = '2026.12.21' } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-')); homes.push(home);
   const token = path.basename(home), file = path.join(home, 'openclaw.json');
   fs.writeFileSync(file, JSON.stringify(config)); if (nameless) lost.add(`Bearer ${token}`);
@@ -40,7 +40,7 @@ function bot(config = {}, { owner = OWNER, gateway = {}, nameless = false } = {}
     home, cfg, account: () => cfg().channels?.mattermost?.accounts?.[ACCT], hello: () => greetings[`Bearer ${token}`] ?? [],
     run: (script, extra = [], mode = '') => new Promise((ok) => {
       const c = spawn(process.execPath, [path.join(MM, script), '--env', path.join(home, 'mm-test'), '--agent', 'dubu', ...extra], { cwd: home, env: {
-        PATH: `${path.join(HERE, 'fake-bin')}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, FAKE_OC: home, FAKE_OC_MODE: mode,
+        PATH: `${path.join(HERE, 'fake-bin')}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, FAKE_OC: home, FAKE_OC_MODE: mode, FAKE_OC_VERSION: version,
         FAKE_OC_GATEWAY_ENV: JSON.stringify(gateway), DIARY_API: 'http://127.0.0.1:1', VILLAGE_AUTO_UPDATE: '0', NODE_OPTIONS: `--import=${path.join(HERE, 'fast-clock.mjs')}` } });
       let o = ''; c.stdout.on('data', (d) => (o += d)); c.stderr.on('data', (d) => (o += d));
       c.on('close', () => { const line = o.split('\n').find((l) => l.startsWith('RESULT ')); ok({ ...(line ? JSON.parse(line.slice(7)) : { ok: null }), o }); });
@@ -243,4 +243,146 @@ describe('이미 붙은 봇 (guard.mjs)', { concurrency: 4 }, () => {
       const b = bot(open(more), opt), was = b.cfg(), r = await b.run('guard.mjs');
       assert.equal(r.ok, false, r.o); assert.deepEqual(b.cfg(), was);
     });
+});
+
+/** 「저장됨」과 「돌고 있는 게이트웨이에 적용됨」은 다르다 — 적용을 확인했을 때만 닫혔다고 말한다 */
+describe('돌고 있는 게이트웨이에 적용됐는지', { concurrency: 4 }, () => {
+  const SHUT = /닫아 뒀|닫혀 있|이어 놨|답하지 않아|문 닫음/, OPEN = /아직 열려 있을 수 있어/;
+  const unsure = (b, r) => { assert.equal(r.ok, false, r.o); assert.equal(r.guard, false, r.o); assert.match(r.error, OPEN); assert.match(r.error, /openclaw gateway restart/); assert.match(r.error, /다른 봇도 잠깐 끊/); assert.match(r.error, /이웃 보호 확인해줘/); assert.doesNotMatch(r.o, SHUT); assert.ok(!fs.existsSync(path.join(b.home, 'restarted')), '스스로 다시 띄우면 안 된다'); };
+  const restart = (b) => { fs.copyFileSync(path.join(b.home, 'openclaw.json'), path.join(b.home, 'running.json')); };
+  for (const script of ['guard.mjs', 'connect.mjs']) for (const [mode, why] of [['held', '저장만 되고 적용이 안 되면'], ['halfway', '채널이 아직 옛 문으로 돌면'], ['mute', '적용됐는지 못 읽으면']])
+    test(`${script}: ${why} 열려 있을 수 있다고 말한다`, async () => {
+      const b = bot(open()), r = await b.run(script, [], mode); assert.deepEqual(door(b.account()), LOCKED); unsure(b, r); assert.equal(b.hello().length, 0);
+    });
+  for (const mode of ['held', 'halfway', 'mute']) test(`이미 켜진 봇의 문이 다시 열린 뒤 켜기 (${mode})`, async () => {
+    const b = bot(open()); assert.equal((await b.run('guard.mjs')).ok, true);
+    const c = b.cfg(); c.channels.mattermost.accounts[ACCT].groupPolicy = 'open'; fs.writeFileSync(path.join(b.home, 'openclaw.json'), JSON.stringify(c)); restart(b);
+    unsure(b, await b.run('guard.mjs', [], mode));
+  });
+  test('이미 켜진 봇은 다시 켜도, 확인해도 켜짐이다. 확인은 아무것도 안 바꾼다', async () => {
+    const b = bot(open()); assert.equal((await b.run('guard.mjs')).ok, true); assert.equal((await b.run('guard.mjs')).guard, true);
+    const was = fs.readdirSync(b.home).sort(), cfg = b.cfg(), r = await b.run('guard.mjs', ['--check']); assert.equal(r.ok, true, r.o); assert.equal(r.guard, true);
+    assert.deepEqual(b.cfg(), cfg); assert.deepEqual(fs.readdirSync(b.home).sort(), was);
+  });
+  test('적용이 안 됐다가 다시 띄운 뒤 확인하면 켜짐이다', async () => {
+    const b = bot(open()); unsure(b, await b.run('guard.mjs', [], 'held')); unsure(b, await b.run('guard.mjs', ['--check'], 'held'));
+    restart(b); const r = await b.run('guard.mjs', ['--check']); assert.equal(r.ok, true, r.o); assert.equal(r.guard, true);
+  });
+  for (const mode of ['held', 'halfway', 'mute', 'down']) test(`확인: ${mode} 이면 켜짐이라고 하지 않는다`, async () => {
+    const b = bot(open()); assert.equal((await b.run('guard.mjs')).ok, true);
+    if (mode === 'held') { const c = b.cfg(); c.channels.mattermost.accounts[ACCT].groupPolicy = 'open'; fs.writeFileSync(path.join(b.home, 'running.json'), JSON.stringify(c)); }
+    unsure(b, await b.run('guard.mjs', ['--check'], mode));
+  });
+  test('플러그인이 이웃 답을 만드는 중이라 못 바꿔도 문은 먼저 닫는다', async () => {
+    const b = bot(open()), r = await b.run('guard.mjs', [], 'retained'), now = JSON.parse(fs.readFileSync(path.join(b.home, 'running.json'), 'utf8'));
+    assert.deepEqual(door(now.channels.mattermost.accounts[ACCT]), LOCKED); assert.equal(r.ok, false, r.o); assert.match(r.error, /닫혀 있/); assert.doesNotMatch(r.error, OPEN);
+    restart(b); assert.equal((await b.run('guard.mjs', ['--check'])).guard, true); assert.equal((await b.run('guard.mjs', ['--off'])).ok, true); assert.deepEqual(door(b.account()), { dmPolicy: 'pairing', groupPolicy: 'open', allowFrom: [OWNER] });
+  });
+  test('설정을 넣는 명령이 다른 일을 기다리다 시간이 넘어도 열려 있을 수 있다고 말한다', async () => {
+    const b = bot(open()), r = await b.run('guard.mjs', [], 'stuck'); assert.deepEqual(door(b.account()), LOCKED); unsure(b, r);
+  });
+  test('확인: 켠 적 없는 봇은 꺼져 있다고 하고, 닫혔다고 하지 않는다', async () => {
+    const b = bot(open()), r = await b.run('guard.mjs', ['--check']); assert.equal(r.ok, false, r.o); assert.match(r.error, /안 켜져/); assert.match(r.error, /이웃 보호 켜줘/); assert.doesNotMatch(r.o, SHUT);
+  });
+  for (const mode of ['noinstall', 'deaf']) test(`문이 막힌 걸 확인했고 이웃 대화만 안 되면 막혔다고 말한다 (${mode})`, async () => {
+    const b = bot(open()), r = await b.run('guard.mjs', [], mode); assert.equal(r.ok, false, r.o); assert.match(r.error, /닫혀 있/); assert.doesNotMatch(r.error, OPEN);
+    const c = await b.run('guard.mjs', ['--check'], mode); assert.equal(c.ok, false, c.o); assert.match(c.error, /닫혀 있/);
+  });
+  test('확인: 양육자 아닌 사람에게만 열린 문은 켜짐이 아니다', async () => {
+    const b = bot(open()); assert.equal((await b.run('guard.mjs')).ok, true);
+    const c = b.cfg(); Object.assign(c.channels.mattermost.accounts[ACCT], { allowFrom: [FRIEND], groupAllowFrom: [FRIEND] }); fs.writeFileSync(path.join(b.home, 'openclaw.json'), JSON.stringify(c)); restart(b);
+    const r = await b.run('guard.mjs', ['--check']); assert.equal(r.ok, false, r.o); assert.equal(r.guard, false); assert.match(r.error, /양육자로 확인되지 않은 사람/); assert.doesNotMatch(r.o, SHUT);
+  });
+  for (const script of ['guard.mjs', 'connect.mjs']) test(`${script}: 플러그인이 문이 열려 있다고 하면 닫혔다고 하지 않는다`, async () => {
+    const b = bot(open()); unsure(b, await b.run(script, [], 'ajar'));
+  });
+  test('connect.mjs: 설정을 넣은 뒤 연결이 안 보여도 열려 있을 수 있다고 말한다', async () => {
+    const b = bot(open()), r = await b.run('connect.mjs', [], 'offline'); assert.equal(r.ok, false, r.o); assert.match(r.error, /연결이 안 보여/); assert.match(r.error, OPEN); assert.match(r.error, /이웃 보호 확인해줘/); assert.doesNotMatch(r.o, SHUT);
+  });
+  test('한 게이트웨이에 봇이 여럿: 내 계정만 보고, 다른 봇이 열려 있어도 그대로 둔다', async () => {
+    const c = open(); c.agents = fleet.agents; c.bindings = [bind(ACCT)]; for (let i = 0; i < 10; i++) { c.channels.mattermost.accounts[`village-b${i}`] = twin({ botToken: 'OTHER' }); c.bindings.push(bind(`village-b${i}`, 'other')); } c.channels.mattermost.accounts[ACCT].botToken = 'T';
+    const b = bot(c); unsure(b, await b.run('guard.mjs', [], 'held')); restart(b); assert.equal((await b.run('guard.mjs', ['--check'])).guard, true);
+    const x = b.cfg().channels.mattermost.accounts; for (let i = 0; i < 10; i++) assert.equal(x[`village-b${i}`].groupPolicy, 'open');
+  });
+});
+
+describe('이웃 보호를 못 켜는 옛 오픈클로', { concurrency: 4 }, () => {
+  const files = (b) => fs.readdirSync(b.home).filter((f) => f !== 'nodak-mm-guard.log').sort();
+  for (const script of ['guard.mjs', 'connect.mjs']) for (const version of ['2026.9.4', '2026.8.30', '2026.9.6-beta.1', ''])
+    test(`${script}: ${version || '버전을 못 읽으면'} 설정 파일을 한 글자도 안 바꾸고 이유를 말한다`, async () => {
+      const b = bot(open(), { version }), file = path.join(b.home, 'openclaw.json'), was = fs.readFileSync(file), had = files(b);
+      const r = await b.run(script); assert.equal(r.ok, false, r.o); assert.equal(r.guard, false, r.o);
+      assert.deepEqual(fs.readFileSync(file), was); assert.deepEqual(files(b), had); assert.equal(b.hello().length, 0);
+      assert.match(r.error, /아무것도 안 바꿨어/); assert.match(r.error, /아직 열려 있을 수 있어/); assert.match(r.error, /2026\.9\.6/); if (version) assert.ok(r.error.includes(version), r.error);
+      assert.doesNotMatch(r.o, /닫혀 있|닫아 뒀|문 닫음/);
+    });
+  for (const version of ['2026.9.6', '2026.9.37', '2026.10.1', '2027.1.1']) test(`${version} 에서는 켠다`, async () => { const r = await bot(open(), { version }).run('guard.mjs'); assert.equal(r.guard, true, r.o); });
+  test('확인: 이미 저장된 설정이 있어도 옛 오픈클로면 켜짐이라고 하지 않고 버전을 말한다', async () => {
+    const b = bot(open()); assert.equal((await b.run('guard.mjs')).guard, true); const o = bot(b.cfg(), { version: '2026.9.4' }), r = await o.run('guard.mjs', ['--check']);
+    assert.equal(r.ok, false, r.o); assert.match(r.error, /2026\.9\.4/); assert.match(r.error, /2026\.9\.6/);
+  });
+  test('옛 오픈클로에 이미 저장된 설정은 끄기로 되돌린다', async () => {
+    const b = bot(open()); assert.equal((await b.run('guard.mjs')).guard, true); const o = bot(b.cfg(), { version: '2026.9.4' });
+    assert.equal((await o.run('guard.mjs', ['--off'])).ok, true); assert.deepEqual(door(o.account()), { dmPolicy: 'pairing', groupPolicy: 'open', allowFrom: [OWNER] });
+  });
+});
+
+describe('켜다가 끊긴 뒤에도 켜기 전 문으로 되돌린다', { concurrency: 4 }, () => {
+  const WAS = { dmPolicy: 'pairing', groupPolicy: 'open', allowFrom: [OWNER] };
+  const saved = (b) => b.cfg().plugins?.entries?.[GUEST]?.config?.accounts?.[ACCT];
+  const edit = (b, f) => { const c = b.cfg(); f(c); for (const n of ['openclaw.json', 'running.json']) fs.writeFileSync(path.join(b.home, n), JSON.stringify(c)); };
+  const cut = async (b, mode, extra = []) => assert.equal((await b.run('guard.mjs', extra, mode)).ok, null, '끊긴 실행에는 RESULT 가 없다');
+  const off = async (b, want = WAS) => { const r = await b.run('guard.mjs', ['--off']); assert.equal(r.ok, true, r.o); assert.deepEqual(door(b.account()), want); assert.deepEqual(r.restored, want); };
+  const noOff = async (b) => { const was = b.cfg(), r = await b.run('guard.mjs', ['--off']); assert.equal(r.ok, false, r.o); assert.equal(r.restored, undefined); assert.match(r.error, /안 되돌렸어/); assert.match(r.error, /잠긴 그대로/); assert.deepEqual(b.cfg(), was); };
+  for (const mode of ['cut-after', 'cut-install']) for (const again of ['guard.mjs', 'connect.mjs']) test(`${mode} → ${again} 로 다시 켜기 → 끄기`, async () => {
+    const b = bot(open()); await cut(b, mode); assert.deepEqual(door(b.account()), LOCKED);
+    assert.equal((await b.run(again)).guard, true); assert.deepEqual(saved(b), { before: WAS }); await off(b);
+  });
+  test('여러 번 끊기고 여러 번 켜도 처음 값으로 되돌린다', async () => {
+    const b = bot(open()); for (const m of ['cut-before', 'cut-after', 'cut-after', 'cut-install']) await cut(b, m);
+    for (let i = 0; i < 2; i++) assert.equal((await b.run('guard.mjs')).guard, true); await off(b);
+  });
+  test('끊긴 뒤 바로 끄기: 플러그인 칸을 만들지 않고 문만 되돌린다', async () => { const b = bot(open()), was = b.cfg().plugins; await cut(b, 'cut-after'); await off(b); assert.deepEqual(b.cfg().plugins, was); });
+  test('계정 칸 없이 바로 적은 설정도 끊긴 뒤 원래 모양으로 되돌린다', async () => {
+    const b = bot({ channels: { mattermost: { baseUrl: url, botToken: 'T', groupPolicy: 'open', accounts: {} } } }), was = b.cfg().channels, me = ['--account', 'default'];
+    await cut(b, 'cut-after', me); assert.equal((await b.run('guard.mjs', me)).guard, true); assert.equal((await b.run('guard.mjs', ['--off', ...me])).ok, true); assert.deepEqual(b.cfg().channels, was);
+  });
+  test('문을 닫기 전에 끊기면 켜졌다고 하지 않고, 그 뒤 바뀐 문을 켜기 전 값으로 삼는다', async () => {
+    const b = bot(open()); await cut(b, 'cut-before'); assert.deepEqual(door(b.account()), WAS);
+    const r = await b.run('guard.mjs', ['--check']); assert.equal(r.ok, false, r.o); assert.equal(r.guard, false); assert.match(r.error, /안 켜져/);
+    edit(b, (c) => { c.channels.mattermost.accounts[ACCT].groupPolicy = 'disabled'; }); assert.equal((await b.run('guard.mjs')).guard, true); await off(b, { ...WAS, groupPolicy: 'disabled' });
+  });
+  test('끄고 나서 문을 바꾸고 다시 켜면 옛 기록이 아니라 바뀐 문으로 되돌린다', async () => {
+    const b = bot(open()); await cut(b, 'cut-after'); await off(b); assert.deepEqual(fs.readdirSync(b.home).filter((f) => /door/.test(f)), []);
+    edit(b, (c) => { c.channels.mattermost.accounts[ACCT].dmPolicy = 'open'; }); assert.equal((await b.run('guard.mjs')).guard, true); await off(b, { ...WAS, dmPolicy: 'open' });
+  });
+  const locked = (before) => { const c = open(); Object.assign(c.channels.mattermost.accounts[ACCT], LOCKED); if (before) c.plugins = { entries: { [GUEST]: { enabled: true, config: { accounts: { [ACCT]: { before } } } } } }; return c; };
+  test('1.81.0 이 남긴 원래 값을 이어받는다', async () => { for (const on of [false, true]) { const b = bot(locked(WAS)); if (on) assert.equal((await b.run('guard.mjs')).guard, true); await off(b); } });
+  for (const [name, before] of [['기록이 없음', undefined], ['기록이 잠긴 값임', LOCKED]]) for (const script of ['guard.mjs', 'connect.mjs']) test(`이미 잠긴 문 (${name}), ${script}: 켜지지만 원래 값을 지어내지 않고, 끄기는 안 되돌렸다고 한다`, async () => {
+    const b = bot(locked(before)); await noOff(b); assert.equal((await b.run(script)).guard, true); if (!before) assert.deepEqual(saved(b), {}); await noOff(b);
+  });
+  test('한 게이트웨이에 봇이 여럿: 끊긴 봇마다 자기 문으로 되돌린다', async () => {
+    const c = open(), kong = ['--agent', 'kong'], x = 'village-kong'; c.agents = { ownership: 'explicit', entries: { dubu: {}, kong: {} } }; c.channels.mattermost.accounts[ACCT].botToken = 'T';
+    c.channels.mattermost.accounts[x] = { baseUrl: url, botToken: 'OTHER', dmPolicy: 'open', groupPolicy: 'open', allowFrom: [OWNER] }; c.bindings = [bind(ACCT), bind(x, 'kong')];
+    const b = bot(c), was = b.cfg().channels; await cut(b, 'cut-after'); await cut(b, 'cut-after', kong);
+    assert.equal((await b.run('guard.mjs', kong)).guard, true); assert.equal((await b.run('guard.mjs')).guard, true);
+    assert.equal((await b.run('guard.mjs', ['--off'])).ok, true); assert.deepEqual(door(b.cfg().channels.mattermost.accounts[x]), LOCKED);
+    assert.equal((await b.run('guard.mjs', ['--off', ...kong])).ok, true); assert.deepEqual(b.cfg().channels, was);
+  });
+  const SHUT = { dmPolicy: 'disabled', groupPolicy: 'disabled', dangerouslyAllowNameMatching: false, contextVisibility: 'allowlist' };
+  const put = (b, v) => edit(b, (c) => { const a = c.channels.mattermost.accounts[ACCT]; for (const k of Object.keys(LOCKED)) delete a[k]; Object.assign(a, v); });
+  test('양육자가 직접 닫아 둔 문은 우리가 잠근 문과 구별해 그대로 되돌린다', async () => {
+    const b = bot(open()); await cut(b, 'cut-before'); put(b, SHUT); await cut(b, 'cut-after'); await off(b, SHUT);
+  });
+  test('기록에 남은 잠긴 값이 새 원래 값에 섞이지 않는다', async () => {
+    const b = bot(locked(LOCKED)); put(b, WAS); await cut(b, 'cut-after'); assert.equal((await b.run('guard.mjs')).guard, true); assert.deepEqual(saved(b), { before: WAS }); await off(b);
+  });
+  test('끄기: 플러그인 기록을 못 읽으면 아무것도 안 바꾼다', async () => {
+    const b = bot(open()); assert.equal((await b.run('guard.mjs')).guard, true); const was = b.cfg(), r = await b.run('guard.mjs', ['--off'], 'noplugins'); assert.equal(r.ok, false, r.o); assert.match(r.error, /아무것도 안 바꿨어/); assert.deepEqual(b.cfg(), was); await off(b);
+  });
+  test('켠 뒤 문이 일부 바뀌었어도, 끄기가 저장되지 않았으면 되돌렸다고 하지 않는다', async () => {
+    const b = bot(open()); assert.equal((await b.run('guard.mjs')).guard, true); edit(b, (c) => { c.channels.mattermost.accounts[ACCT].groupPolicy = 'disabled'; });
+    const r = await b.run('guard.mjs', ['--off'], 'lost'); assert.equal(r.ok, false, r.o); assert.match(r.error, /안 되돌린/); await off(b);
+  });
+  test('끄기가 저장되지 않았으면 되돌렸다고 하지 않는다', async () => { const b = bot(open()); assert.equal((await b.run('guard.mjs')).guard, true); const r = await b.run('guard.mjs', ['--off'], 'lost'); assert.equal(r.ok, false, r.o); assert.match(r.error, /안 되돌린/); await off(b); });
 });

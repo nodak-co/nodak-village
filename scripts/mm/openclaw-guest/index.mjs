@@ -290,10 +290,13 @@ export function listen({ accountId, accounts, currentConfig, complete, route, lo
 export default {
   id: ID,
   register(api) {
-    let running = {}, calls = 0;
+    let running = {}, calls = 0, off = new AbortController();
     api.registerService({
       id: 'listen', apiVersion: 2,
-      async start({ scheduler }) {
+      async start({ scheduler: given }) {
+        // 2026.10.1 보다 옛 오픈클로는 scheduler 를 안 준다. 거기서는 모델을 바로 부르고, 플러그인이 멈출 때 stop 이 끈다
+        off = new AbortController();
+        const scheduler = given ?? { signal: off.signal, schedule: ({ run }) => void run() };
         const accounts = await openclawAccounts();
         // 듣는 소켓은 플러그인이 켜진 때의 작업 범위에 묶여 있고, 오픈클로는 켜기가 끝나면 그 범위를 닫는다. 그래서 모델은 스케줄러가 새로 여는 범위에서 부른다
         const complete = (p) => new Promise((ok, no) => {
@@ -307,6 +310,7 @@ export default {
           log: (s) => api.logger.warn(s),
         })]));
       },
+      stop: () => off.abort(),
     });
     api.registerGatewayMethod(`${ID}.status`, async ({ respond }) => respond(true, Object.fromEntries(await Promise.all(Object.entries(running).map(async ([k, l]) => [k, await l.status()])))), { scope: 'operator.read' });
   },
