@@ -10,7 +10,7 @@ import path from 'node:path';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
-import { lockFor, othersIn, doorOf, installGuest, guestPlugins, guestReady, patchConfig, readVillage, twins, twinError } from './guest-guard.mjs';
+import { lockFor, othersIn, firstDoor, installGuest, guestPlugins, guestReady, MAYBE_OPEN, RECHECK, patchConfig, readVillage, tooOld, twins, twinError } from './guest-guard.mjs';
 import { accountKey, makeWhois } from './openclaw-guest/index.mjs';
 
 const args = {};
@@ -143,6 +143,8 @@ if (!args.agent) finish({ ok: false, error: '내 agentId를 못 찾았어. openc
 const getJson = (p) => { try { return JSON.parse(oc(['config', 'get', p, '--json'])); } catch { return undefined; } };
 const village = readVillage(oc, args.account && args.account !== true ? String(args.account) : `village-${args.agent}`);
 if (village.error) finish({ ok: false, guard: false, error: village.error });
+const old = tooOld(oc);
+if (old) finish({ ok: false, account: village.account, guard: false, error: village.own || village.mine ? `${old} ${MAYBE_OPEN}` : old });
 const ACCOUNT = village.account, base = village.config.channels.mattermost ?? {};
 log('계정 이름', ACCOUNT);
 // 꺼 둔 채널을 켜면 같이 켜지는 계정이 있는데, 꺼져 있는 동안은 오픈클로가 그 계정들을 안 읽어서 확인할 수 없다
@@ -237,7 +239,7 @@ if (ownerId) {
   const oa = getJson('commands.ownerAllowFrom') || [];
   if (!oa.includes(`mattermost:${ownerId}`)) patch.commands = { ownerAllowFrom: [...oa, `mattermost:${ownerId}`] };
 }
-patch.plugins = guestPlugins(getJson, ACCOUNT, prev ? doorOf(village.mine && !village.own ? undefined : prev) : { dmPolicy: 'pairing', groupPolicy: 'open', ...(ownerId ? { allowFrom: [ownerId] } : {}) }, oldAccounts);
+patch.plugins = guestPlugins(getJson, ACCOUNT, prev ? firstDoor(cfgPath, [ACCOUNT, ...oldAccounts], village.mine && !village.own ? undefined : prev) : { dmPolicy: 'pairing', groupPolicy: 'open', ...(ownerId ? { allowFrom: [ownerId] } : {}) }, oldAccounts);
 const allow = patch.plugins.allow ?? getJson('plugins.allow');
 if (Array.isArray(allow) && !allow.includes('mattermost')) patch.plugins = { ...patch.plugins, allow: [...allow, 'mattermost'] };
 {
@@ -260,12 +262,12 @@ for (let i = 0; i < 40; i++) {
 }
 log('상태', line.trim() || '(안 보임)');
 if (!/connected/.test(line) || /disconnected/.test(line)) {
-  finish({ ok: false, error: '설정은 넣었는데 연결이 안 보여. openclaw channels status·openclaw logs로 확인', status: line.trim(), backup });
+  finish({ ok: false, error: `설정은 넣었는데 연결이 안 보여. openclaw channels status·openclaw logs로 확인해 줘. ${MAYBE_OPEN} ${RECHECK}`, status: line.trim(), backup });
 }
 
-// 4) 이웃 보호가 켜졌는지 — 안 켜졌으면 문은 닫힌 채로 멈춘다(인사도 안 한다)
-const guard = guest ? await guestReady(oc, ACCOUNT) : { ok: false };
-if (!guard.ok) finish({ ok: false, account: ACCOUNT, guard: false, error: guard.twin ?? '양육자하고만 이어 놨어. 이웃 대화가 안 켜져서 이웃이 부르면 답하지 않아. openclaw logs 로 확인하고 다시 돌려 줘.', state: guard.state, backup });
+// 4) 이웃 보호가 켜졌는지 돌고 있는 게이트웨이에게 묻는다 — 안 켜졌으면 인사하지 않고 멈춘다
+const guard = await guestReady(oc, ACCOUNT, ownerId, guest);
+if (!guard.ok) finish({ ok: false, account: ACCOUNT, guard: false, error: guard.error, state: guard.state, backup });
 log('이웃 보호 켜짐');
 
 const posted = await greet();
