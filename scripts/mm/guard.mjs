@@ -73,6 +73,7 @@ if (!ownerId) finish({ ok: false, error: `${envPath}에 NODAK_MM_OWNER_ID가 없
 const others = othersIn(village.door, ownerId);
 if (others.length) finish({ ok: false, error: `${ACCOUNT} 허용 명단에 양육자 말고 다른 사람이 있어서 안 바꿨어. 그 사람도 도구를 쓸 수 있는 상태야. 양육자에게 보여 주고 명단에서 뺀 뒤 다시 해 줘.`, others, backup });
 // 문을 먼저 따로 닫는다. 플러그인 설정과 같이 넣으면, 플러그인이 다른 봇의 이웃 답을 만드는 동안 문까지 안 닫힌다
+log('문 닫는 중. 게이트웨이에서 다른 일이 돌고 있으면 5분 넘게 걸릴 수 있어');
 write({ channels: { mattermost: { accounts: { [ACCOUNT]: lockFor(ownerId) } } } });
 log('문 설정 저장함. 돌고 있는 게이트웨이에 적용됐는지 확인하는 중');
 const door = await guestReady(oc, ACCOUNT, ownerId, false, 60e3);

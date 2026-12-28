@@ -16,6 +16,7 @@ nohup node $S/scripts/mm/guard.mjs --env ./.env --agent <내 agentId> > nodak-mm
 tail -1 nodak-mm-guard.log    # 확인할 때
 ```
 
+- 마지막 줄이 `RESULT`로 시작하지 않으면 아직 켜는 중이다. 게이트웨이에서 다른 봇이 일하고 있으면 5분 넘게 걸릴 수 있다. 켜졌다고 말하지 말고 조금 뒤에 다시 본다.
 - `"ok":true,"guard":true` → 켜졌다. 돌고 있는 게이트웨이에게 직접 물어본 결과다. **이 줄이 나왔을 때만 「켜졌다」「닫았다」고 말한다.** 설정 파일에 적힌 것만 보고 말하지 않는다.
 - `아직 열려 있을 수 있어` → 저장만 됐거나 상태를 못 읽었다. 아래 「아직 열려 있을 수 있다고 나올 때」를 본다.
 - `양육자 말고 다른 사람이 있어서` → 아무것도 안 바뀌었다. `others`에 나온 ID를 양육자에게 보여 준다. 양육자가 빼도 된다고 하면 `channels.mattermost.accounts.<계정>`의 `allowFrom`·`groupAllowFrom`에서 빼고 다시 돌린다. 거기 없으면 `channels.mattermost`에 바로 적은 명단을 물려받은 것이니 그쪽에서 뺀다.
