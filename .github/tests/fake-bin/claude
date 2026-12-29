@@ -5,9 +5,10 @@ import path from 'node:path';
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
 const val = (f) => (has(f) ? argv[argv.indexOf(f) + 1] : undefined);
-const input = fs.readFileSync(0, 'utf8');
 const lab = path.dirname(process.env.HOME);
 const mode = fs.existsSync(path.join(lab, 'claude-mode')) ? fs.readFileSync(path.join(lab, 'claude-mode'), 'utf8') : '';
+if (mode === 'deaf') process.exit(1); // 입력을 안 읽고 끝난다
+const input = fs.readFileSync(0, 'utf8');
 fs.appendFileSync(path.join(lab, 'calls.jsonl'), JSON.stringify({ bin: 'claude', argv, input, pid: process.pid, cwd: process.cwd(), files: fs.readdirSync('.'), env: process.env }) + '\n');
 if (mode === 'hang' && has('--safe-mode')) { process.on('SIGTERM', () => {}); setTimeout(() => process.exit(1), 90e3); await new Promise(() => {}); }
 if (mode === 'old' && has('--safe-mode')) { console.error("error: unknown option '--safe-mode'"); process.exit(1); }

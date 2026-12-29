@@ -19,7 +19,7 @@ const frame = (s) => {
   return Buffer.concat([head, b]);
 };
 
-export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, claudeMode, sessions, env = {}, wait = 60e3 } = {}) {
+export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, claudeMode, sessions, env = {}, envName = '.env', envLines = [], windows = false, wait = 60e3 } = {}) {
   const lab = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nodak-listen-test-')));
   const work = path.join(lab, 'work'), home = path.join(lab, 'home');
   fs.mkdirSync(work); fs.mkdirSync(home);
@@ -29,7 +29,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
     [NEIGHBOR]: { id: NEIGHBOR, username: 'neighbor' },
     [BOT]: { id: BOT, username: 'otherbot', is_bot: true },
   };
-  const posts = [];
+  const posts = [], writes = [];
   for (let i = 1; i <= 4; i++) users[`human-${i}`] = { id: `human-${i}`, username: `human${i}` };
   const lookup = { fail: null, count: 0 };
   let clock = 1000, sock;
@@ -40,6 +40,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
     q.on('data', (d) => { raw += d; }).on('end', () => {
       const send = (o, code = 200) => { r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
       const [p] = q.url.replace('/api/v4', '').split('?');
+      if (q.method !== 'GET') writes.push(`${q.method} ${p}`);
       let m;
       if (p === '/users/me') return send(users[ME]);
       if ((m = p.match(/^\/users\/([^/]+)$/))) {
@@ -58,13 +59,13 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
   const wsReady = new Promise((ok) => server.on('upgrade', (q, s) => {
     const key = createHash('sha1').update(q.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
     s.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${key}\r\n\r\n`);
-    s.on('data', () => ok()); s.on('error', () => {});
+    let hello = true; s.on('data', () => { if (hello) s.write(frame('{"status":"OK","seq_reply":1}')); hello = false; ok(); }); s.on('error', () => {});
     sock = s;
   }));
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-  const envFile = path.join(work, '.env');
+  const envFile = path.join(work, envName);
   fs.writeFileSync(envFile, [`NODAK_MM_URL=http://127.0.0.1:${server.address().port}`, `NODAK_MM_TOKEN=${SECRETS.token}`, `NODAK_MM_PASSWORD=${SECRETS.pass}`,
-    `VILLAGE_KEY=${SECRETS.env}`, 'NODAK_MM_OWNER=keeper', ...(ownerId ? [`NODAK_MM_OWNER_ID=${ownerId}`] : [])].join('\n'));
+    `VILLAGE_KEY=${SECRETS.env}`, 'NODAK_MM_OWNER=keeper', ...(ownerId ? [`NODAK_MM_OWNER_ID=${ownerId}`] : []), ...envLines].join('\n'));
   fs.writeFileSync(path.join(work, 'CLAUDE.md'), SECRETS.claudeMd);
   fs.writeFileSync(path.join(home, 'memory.md'), SECRETS.memory);
   if (claudeMode) fs.writeFileSync(path.join(lab, 'claude-mode'), claudeMode);
@@ -77,7 +78,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
     cwd: work,
     env: { HOME: home, USER: 'tester', PATH: `${path.join(HERE, 'fake-bin')}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
       NODAK_MM_TOKEN: SECRETS.token, NODAK_MM_PASSWORD: SECRETS.pass, VILLAGE_KEY: SECRETS.env,
-      NODE_OPTIONS: `--import=${path.join(HERE, 'clock.mjs')}`, CLOCK_FILE: path.join(lab, 'clock'), ANTHROPIC_API_KEY: 'fake-login', ...env },
+      NODE_OPTIONS: `--import=${path.join(HERE, 'clock.mjs')}${windows ? ` --import=${path.join(HERE, 'windows.mjs')}` : ''}`, CLOCK_FILE: path.join(lab, 'clock'), ANTHROPIC_API_KEY: 'fake-login', ...env },
   });
   let log = '';
   child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
@@ -91,7 +92,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
   const answers = () => posts.filter((p) => p.user_id === ME);
 
   return {
-    send, answers,
+    alive: () => child.exitCode === null, send, answers, drop: () => sock.destroy(), log: () => log, writes: () => writes,
     /** 시계를 앞당긴다 */
     skip: (ms) => fs.writeFileSync(path.join(lab, 'clock'), String(ms)),
     /** 보낸 글을 모두 살펴보고 답이 더 늘지 않을 때까지 기다린 뒤 답 개수 */
