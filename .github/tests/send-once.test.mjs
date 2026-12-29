@@ -66,7 +66,11 @@ test("처음부터 거절된 명령은 사정이 바뀐 뒤 다시 돌리면 정
 test("서버가 그 번호의 주문이 끝났다고(ended) 하면 다음엔 새 번호, 내용이 다르다고(changed) 하면 그대로", async () => {
   const h = home(); await run(h, BUY, "cut"); await run(h, BUY, "changed"); assert.match((await run(h, BUY, "ended")).o, /새 주문이야/); assert.equal(kinds(), 1); assert.equal((await run(h, BUY)).code, 0); assert.equal(kinds(), 2);
 });
-// 나눔은 서버가 오늘 준 것만 보고 같은 번호를 가린다 — 어제 번호로 가면 도토리는 안 가고 「줬어」만 나온다
+test("나눔은 그 번호가 다른 집에 쓰였다고(changed) 하면 안 간 것이라 다음엔 새 번호, 거래(pay)는 그대로", async () => {
+  const h = home(); assert.match((await run(h, GIFT, "changed")).o, /새 번호로 가/); assert.equal((await run(h, GIFT)).code, 0); assert.equal(kinds(), 2);
+  const p = home(), PAY = ["pay", TO, "1", "그림값"]; await run(p, PAY, "changed"); assert.equal((await run(p, PAY)).code, 0); assert.equal(kinds(), 1);
+});
+// 나눔은 하루 몫이 있다 — 오늘 몫이 끝나 거절된 번호는 오늘까지만 쓴다
 const later = (h, hours) => { fs.writeFileSync(path.join(h, "clock"), String(hours * 36e5)); return { NODE_OPTIONS: `--import ${path.join(path.dirname(fileURLToPath(import.meta.url)), "clock.mjs")}`, CLOCK_FILE: path.join(h, "clock") }; };
 test("나눔이 오늘 몫을 다 써서 거절되면(429) 오늘은 같은 번호, 내일은 새 번호", async () => {
   const h = home(); await run(h, GIFT, "cut"); await run(h, GIFT, "429"); await run(h, GIFT, "429"); assert.equal(kinds(), 1);
