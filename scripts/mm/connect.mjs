@@ -14,6 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { lockFor, othersIn, firstDoor, installGuest, guestPlugins, guestReady, MAYBE_OPEN, RECHECK, patchConfig, readVillage, tooOld, twins, twinError } from './guest-guard.mjs';
 import { accountKey, makeWhois } from './openclaw-guest/index.mjs';
 import { oddKeys } from './env-file.mjs';
+import { makeGet, mattermostSettings } from './hermes-settings.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -88,7 +89,11 @@ if (args.hermes) {
   let text = fs.existsSync(hpath) ? fs.readFileSync(hpath, 'utf8') : '';
   const odd = oddKeys(text, 'MATTERMOST_\\w+|GATEWAY_ALLOW\\w+');
   if (odd.length) finish({ ok: false, error: `${hpath} 의 ${odd.join(', ')} 줄을 확실하게 읽을 수 없어서 아무것도 안 바꿨어 (export, 줄 끝 메모, 두 번 적힘, 띄어쓰기 같은 것). 양육자에게 보여 주고 「이름=값」 한 줄씩만 남긴 뒤 다시 해 줘.` });
-  const backup = fs.existsSync(hpath) ? `${hpath}.bak-nodak-mm-${Date.now()}` : null;
+  const hc = (...a) => execFileSync('hermes', a, { encoding: 'utf8', timeout: 30000, env: { ...process.env, HERMES_HOME: path.dirname(hpath) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let rooms; try { rooms = mattermostSettings(makeGet(hc), path.dirname(hpath))('group_allowed_chats'); } catch { finish({ ok: false, error: '헤르메스 설정을 못 읽어서 아무것도 안 바꿨어. 이 컴퓨터에서 hermes config get model 이 되는지 봐 줘.' }); }
+  if (rooms.length) finish({ ok: false, error: '이 헤르메스는 정해 둔 채널의 사람 모두가 부를 수 있게 열려 있어 (group_allowed_chats). 그대로 붙이면 이웃이 도구와 기억을 쓸 수 있어. 아무것도 안 바꿨어. 양육자에게 보여 주고 그 칸을 비운 뒤 다시 해 줘.' });
+  // 프로그램만 바꿀 때는 switch.mjs 가 원래 줄을 되돌린다. 그때 백업을 남기면 이 봇의 열쇠가 든 파일이 헤르메스에 남는다
+  const backup = !args.switching && fs.existsSync(hpath) ? `${hpath}.bak-nodak-mm-${Date.now()}` : null;
   if (backup) fs.copyFileSync(hpath, backup);
   const put = (k, v) => { const re = new RegExp(`^${k}=.*$`, 'm'); const line = `${k}=${v}`; text = re.test(text) ? text.replace(re, () => line) : (text && !text.endsWith('\n') ? text + '\n' : text) + line + '\n'; };
   const val = (k) => ((text.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1] || '').trim().replace(/^(["'])(.*)\1$/, '$2');
@@ -112,14 +117,13 @@ if (args.hermes) {
     } catch (e) { log('홈채널 DM 못 만듦', e.message); }
   }
   // 도구 가드(nodak-hermes admin_guard)는 관리자 명단이 없는 메신저를 모두 막는다 → 양육자를 매터모스트 명단에 넣는다. 못 넣으면 .env 를 쓰기 전에 멈춘다
-  const hc = (...a) => execFileSync('hermes', ['config', ...a], { encoding: 'utf8', timeout: 30000, env: { ...process.env, HERMES_HOME: path.dirname(hpath) }, stdio: ['ignore', 'pipe', 'ignore'] });
-  const read = (k) => { try { return hc('get', k); } catch { return ''; } };
+  const read = (k) => { try { return hc('config', 'get', k); } catch { return ''; } };
   const yes = (k) => /^(1|true|yes|on)$/i.test(val(k));
   if (ownerId) for (const k of ['mattermost.allow_admin_from', 'mattermost.group_allow_admin_from']) {
     const ids = read(k).match(/\b[a-z0-9]{26}\b/g) || [];
     if (ids.includes(ownerId)) continue;
     if (ids.length) finish({ ok: false, error: `${k} 에 이미 다른 사람이 있어서 안 건드렸어. 양육자에게 보여 주고 직접 고친 뒤 다시 해 줘.`, backup });
-    try { hc('set', k, JSON.stringify([ownerId])); } catch {}
+    try { hc('config', 'set', k, JSON.stringify([ownerId])); } catch {}
     if (!read(k).includes(ownerId)) finish({ ok: false, error: `양육자를 ${k} 에 못 넣었어. hermes 명령이 되는지 확인하고 다시 해 줘.`, backup });
   }
   // 양육자 말고 다른 사람도 부를 수 있게 열려 있으면, 도구 가드가 켜져 있을 때만 연결한다

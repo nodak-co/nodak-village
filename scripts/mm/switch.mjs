@@ -5,6 +5,7 @@
 //   node switch.mjs --back --env ./.env          바꾸기 전으로
 //   --check: 바꿀 수 있는지만 본다 (아무것도 안 바꾼다)   --old-off: 예전 듣기가 어디에도 안 켜져 있는 걸 양육자가 확인했을 때
 // 순서: 점검 → 예전 듣기(listen.mjs) 끄기 → 새 프로그램에 연결 → 붙은 것 확인. 어디서든 실패하면 새 연결을 빼고 예전 듣기를 다시 켠다.
+// 새 프로그램에 이 봇이 이미 붙어 있으면 시작하지 않는다. 그래서 되돌릴 때 빼는 연결은 늘 이 명령이 넣은 것이다
 // 하던 일은 봇 폴더의 .nodak-mm-switch.json 에 적는다(토큰 없음). 중간에 꺼졌으면 다음에 돌릴 때 먼저 바꾸기 전으로 되돌린다.
 // 몇 분 걸리니 백그라운드로 돌린다. 결과는 마지막 줄 RESULT {...} 한 줄. 토큰·열쇠는 찍지 않는다
 import fs from 'node:fs';
@@ -12,9 +13,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { PLUGIN, lockFor, nameIn, patchConfig, readConfig } from './guest-guard.mjs';
+import { PLUGIN, lockFor, patchConfig, readConfig, readVillage, tooOld, twins } from './guest-guard.mjs';
 import { accountKey, makeWhois } from './openclaw-guest/index.mjs';
 import { oddKeys } from './env-file.mjs';
+import { makeGet, mattermostSettings } from './hermes-settings.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -38,19 +40,25 @@ function readEnv(file, names) {
   return text;
 }
 const KEYS = 'NODAK_\\w+|VILLAGE_KEY|DIARY_KEY';
-/** .env 의 몇 줄만 바꾼다. 값이 빈 줄은 빼고, 이미 같은 값인 줄은 그대로 둔다 */
-function putLines(file, values) {
+const writeEnv = (file, text) => { const at = real(file), tmp = `${at}.nodak-${process.pid}`; fs.writeFileSync(tmp, text, { mode: 0o600 }); fs.renameSync(tmp, at); };
+const lineIn = (text, k) => (text.match(new RegExp(`^${k}=.*$`, 'm')) || [])[0];
+const putLine = (text, k, line) => (lineIn(text, k) === undefined ? `${text}${text && !text.endsWith('\n') ? '\n' : ''}${line}\n` : text.replace(new RegExp(`^${k}=.*$`, 'm'), () => line));
+/** .env 에 값을 넣는다. 이미 같은 값인 줄은 그대로 둔다 */
+function putValues(file, values) {
   let text = readText(file);
-  for (const [k, v] of Object.entries(values)) {
-    const re = new RegExp(`^[ \\t]*${k}[ \\t]*=.*$`, 'm');
-    if (v && valueIn(text, k) === v) continue;
-    if (!v) text = text.replace(new RegExp(`${re.source}\\n?`, 'gm'), '');
-    else if (re.test(text)) text = text.replace(re, () => `${k}=${v}`);
-    else text += `${text && !text.endsWith('\n') ? '\n' : ''}${k}=${v}\n`;
-  }
-  const at = real(file), tmp = `${at}.nodak-${process.pid}`;
-  fs.writeFileSync(tmp, text, { mode: 0o600 });
-  fs.renameSync(tmp, at);
+  for (const [k, v] of Object.entries(values)) if (valueIn(text, k) !== v) text = putLine(text, k, `${k}=${v}`);
+  writeEnv(file, text);
+}
+/** 되돌릴 때 쓸 .env 의 원래 줄들. 없던 줄은 null. 비밀 값이 든 줄은 바꾸기가 손대지 않으니(다른 값이면 시작 전에 멈춘다) 기록에 남기지 않고 true 로만 적는다 */
+function linesOf(file, keys) {
+  const text = readText(file);
+  return { made: !fs.existsSync(file), open: Boolean(text) && !text.endsWith('\n'), lines: Object.fromEntries(keys.map((k) => [k, /TOKEN|PASSWORD|KEY/.test(k) && valueIn(text, k) ? true : lineIn(text, k) ?? null])) };
+}
+function restoreLines(file, { made, open, lines }, keys = Object.keys(lines)) {
+  let text = readText(file);
+  for (const k of keys) if (lines[k] === null) text = text.replace(new RegExp(`^${k}=.*\\n?`, 'gm'), ''); else if (lines[k] !== true) text = putLine(text, k, lines[k]);
+  if (made && !text) return fs.rmSync(file, { force: true });
+  writeEnv(file, open ? text.replace(/\n$/, '') : text);
 }
 
 let started = false, token = ''; // started = 바꾸기 시작했나
@@ -173,6 +181,13 @@ async function startOld(old) {
 
 // ── 새 프로그램 ──
 const whois = makeWhois();
+/** 이 봇으로 들어가는 토큰인가. 같은 봇도 토큰이 여러 개일 수 있어서 서버에 묻는다. 가려 둔 토큰이거나 서버가 대답하지 않으면 undefined */
+async function ours(at, t) {
+  if (t === token) return true;
+  if (typeof t !== 'string' || t.includes('${')) return undefined;
+  const who = await whois({ url: at || url, token: t });
+  return who && who === me;
+}
 const MOVE = ['VILLAGE_KEY', 'NODAK_TALK_KEY', 'NODAK_MM_URL', 'NODAK_MM_USERNAME', 'NODAK_MM_PASSWORD', 'NODAK_MM_TOKEN', 'NODAK_MM_OWNER', 'NODAK_MM_OWNER_ID'];
 // 지금 이 봇이 쓰는 마을 열쇠: 봇 폴더에 없으면 setup 이 두는 자리(~/.openclaw/.env)의 것
 const keyIn = (text) => valueIn(text, 'VILLAGE_KEY') || valueIn(text, 'DIARY_KEY');
@@ -195,13 +210,12 @@ const connect = (extra) => {
 // 헤르메스 안에서 부른 표시가 남아 있으면 헤르메스가 다시 켜기를 거절한다
 const childEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^_HERMES_/.test(k)));
 
-const HERMES_KEYS = ['MATTERMOST_URL', 'MATTERMOST_REPLY_MODE', 'MATTERMOST_REQUIRE_MENTION', 'MATTERMOST_ALLOWED_USERS', 'MATTERMOST_HOME_CHANNEL', 'MATTERMOST_HOME_CHANNEL_NAME'];
+const HERMES_KEYS = ['MATTERMOST_TOKEN', 'MATTERMOST_URL', 'MATTERMOST_REPLY_MODE', 'MATTERMOST_REQUIRE_MENTION', 'MATTERMOST_ALLOWED_USERS', 'MATTERMOST_HOME_CHANNEL', 'MATTERMOST_HOME_CHANNEL_NAME'];
 const ADMIN = ['mattermost.allow_admin_from', 'mattermost.group_allow_admin_from'];
 const hermesAt = (home) => {
   const file = path.join(home, '.env'), env = { ...childEnv, HERMES_HOME: home };
   const hm = (...a) => execFileSync('hermes', a, { encoding: 'utf8', timeout: 60000, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  /** 안 정한 칸은 빈 값. 헤르메스가 설정을 못 읽으면 던진다 */
-  const get = (k, ...how) => { try { return hm('config', 'get', k, ...how).trim(); } catch (e) { if (/not set/i.test(String(e.stderr))) return ''; throw e; } };
+  const get = makeGet(hm);
   /** 돌고 있는 헤르메스가 적어 둔 상태들. 프로필은 기본 집의 헤르메스가 같이 돌리기도 한다 */
   const profile = path.basename(path.dirname(home)) === 'profiles' ? path.basename(home) : '';
   const states = () => [[home, 'mattermost'], ...(profile ? [[path.dirname(path.dirname(home)), `${profile}:mattermost`]] : [])].flatMap(([at, key]) => {
@@ -235,28 +249,27 @@ const hermes = {
     const home = hermesHome(), h = hermesAt(home), profiles = profilesOf(home);
     if (!fs.existsSync(home)) stop(`${home} 가 없어. 헤르메스를 한 번 켜서 설정을 마친 뒤 다시 해 줘.`);
     if (!args.home && !process.env.HERMES_HOME && profiles.length) stop(`헤르메스 봇이 여럿이야. 어느 봇으로 바꿀지 양육자에게 묻고 --home 으로 알려 줘: ${[home, ...profiles].join(', ')}.`);
-    try { h.get('mattermost.allow_bots'); } catch { stop('헤르메스 설정을 못 읽었어. 이 컴퓨터에서 hermes config get model 이 되는지 봐 줘.'); }
+    let written, admin; try { written = mattermostSettings(h.get, home); admin = Object.fromEntries(ADMIN.map((k) => [k, h.get(k, '--json')])); } catch { stop('헤르메스 설정을 못 읽었어. 이 컴퓨터에서 hermes config get model 이 되는지 봐 줘.'); }
     const text = readEnv(h.file, 'MATTERMOST_\\w+|GATEWAY_ALLOW\\w+'), val = (k) => valueIn(text, k), theirs = val('MATTERMOST_TOKEN');
-    if (theirs ? theirs !== token : h.online()) stop('이 헤르메스에는 이미 다른 매터모스트 계정이나 이 봇의 다른 토큰이 있어.');
+    if (theirs === token) stop('이 헤르메스에는 이미 이 봇의 매터모스트 토큰이 있어. 예전 듣기와 같이 답하고 있을 수 있어. 양육자에게 보여 주고, 헤르메스의 .env 에서 MATTERMOST_TOKEN 줄을 빼고 헤르메스를 다시 켠 뒤 다시 해 줘.');
+    if (theirs || written('token').length || h.online()) stop('이 헤르메스에는 이미 다른 매터모스트 계정이나 이 봇의 다른 토큰이 있어.');
+    if (written('url').some((x) => x !== url)) stop('이 헤르메스의 설정(config.yaml)에 다른 매터모스트 주소가 있어. 헤르메스는 그 주소를 먼저 써. 양육자에게 보여 주고 뺀 뒤 다시 해 줘.');
+    if (Object.values(admin).some((x) => !x.includes(ownerId) && /\b[a-z0-9]{26}\b/.test(x))) stop('이 헤르메스의 매터모스트 관리자 명단에 이미 다른 사람이 있어. 양육자에게 보여 주고 고친 뒤 다시 해 줘.');
     checkEnv(h.file);
     // 헤르메스는 허용된 사람에게 도구와 기억을 모두 연다. 양육자 말고 들어올 길이 하나라도 있으면 안 붙인다
     const ids = (s) => s.split(',').map((x) => x.trim()).filter(Boolean), yes = (k) => /^(1|true|yes|on)$/i.test(val(k));
     let paired = [];
     for (const p of ['platforms/pairing', 'pairing']) { const t = readText(path.join(home, p, 'mattermost-approved.json')); if (t) paired.push(...Object.keys(JSON.parse(t))); }
     paired = paired.filter((x) => x !== ownerId);
-    // config.yaml 에서 매터모스트 칸이 놓일 수 있는 자리 모두. group_allowed_chats 에 적힌 채널은 헤르메스가 명단을 안 보고 모두 들인다
-    const blocks = ['mattermost', 'platforms.mattermost', 'gateway.mattermost', 'gateway.platforms.mattermost'].map((k) => JSON.parse(h.get(k, '--json') || '{}'));
-    blocks.push(JSON.parse(readText(path.join(home, 'gateway.json')) || '{}').platforms?.mattermost);
-    const written = (k) => blocks.flatMap((b) => [b?.[k], b?.extra?.[k]]).flat().filter((v) => v !== undefined && v !== null && String(v).trim() && String(v).trim() !== '[]');
     const bots = [val('MATTERMOST_ALLOW_BOTS'), ...written('allow_bots')].some((v) => /^\s*(all|mentions)\s*$/i.test(v));
     const open = ids(val('MATTERMOST_ALLOWED_USERS')).some((x) => x !== ownerId) || ids(val('GATEWAY_ALLOWED_USERS')).some((x) => x === '*' || (/^[a-z0-9]{26}$/.test(x) && x !== ownerId))
       || yes('MATTERMOST_ALLOW_ALL_USERS') || yes('GATEWAY_ALLOW_ALL_USERS') || bots || written('group_allowed_chats').length || paired.length;
     if (open) stop('이 헤르메스는 양육자 말고 다른 사람이나 봇도 부를 수 있게 열려 있어. 그대로 붙이면 이웃이 도구와 기억을 쓸 수 있어. 양육자에게 보여 주고 양육자만 남긴 뒤 다시 해 줘.');
-    return { home, before: { env: Object.fromEntries([...HERMES_KEYS, ...MOVE].map((k) => [k, k === 'VILLAGE_KEY' || /TOKEN|PASSWORD|TALK_KEY/.test(k) ? Boolean(val(k)) : val(k)])), admin: ADMIN.filter((k) => !h.get(k).includes(ownerId)) } };
+    return { home, before: { env: linesOf(h.file, [...HERMES_KEYS, ...MOVE]), admin: Object.fromEntries(Object.entries(admin).filter(([, x]) => !x.includes(ownerId))), running: Boolean(h.pids()) } };
   },
   async join({ home }) {
     const h = hermesAt(home);
-    putLines(h.file, moving());
+    putValues(h.file, moving());
     const r = connect(['--hermes', h.file]);
     if (!r.ok) return r;
     log('헤르메스를 다시 켜는 중');
@@ -264,15 +277,16 @@ const hermes = {
     return ok ? { ok: true } : { ok: false, error: '헤르메스가 매터모스트에 안 붙었어. 봇 폴더의 nodak-mm-switch-hermes.log 를 봐 줘.' };
   },
   async leave({ home, before }) {
-    const h = hermesAt(home), text = readText(h.file), was = before.env;
-    const had = Boolean(valueIn(text, 'MATTERMOST_TOKEN'));
-    // 비밀 값은 기록에 안 남긴다. 처음부터 있던 것은 같은 값이라(다르면 시작 전에 멈춘다) 그대로 두고, 없던 것만 뺀다
-    putLines(h.file, { MATTERMOST_TOKEN: '', ...Object.fromEntries(Object.entries(was).filter(([, v]) => v !== true)) });
-    for (const k of before.admin) if (h.get(k).includes(ownerId)) try { h.hm('config', 'unset', k); } catch {}
-    if (!had && !h.online()) return true;
+    const h = hermesAt(home), text = readText(h.file), theirs = valueIn(text, 'MATTERMOST_TOKEN');
+    const taken = Boolean(theirs) && await ours(valueIn(text, 'MATTERMOST_URL'), theirs) === false; // 바꾼 뒤에 양육자가 다른 봇을 붙였으면 그 연결은 그대로 둔다
+    restoreLines(h.file, before.env, taken ? MOVE : undefined);
+    let note = '';
+    if (!taken) for (const [k, was] of Object.entries(before.admin)) if (h.get(k, '--json') !== was) try { h.hm('config', ...(was ? ['set', k, was] : ['unset', k])); } catch { note = `헤르메스 설정의 ${k} 에 양육자가 남아 있어.`; }
     // 아직 안 붙었어도 이미 토큰을 읽은 헤르메스는 나중에 붙을 수 있다. 토큰을 뺀 뒤에 새로 뜬 것까지 본다
     if (!h.pids()) await sleep(5000);
-    return !h.pids() || h.restart(() => !h.online());
+    if (h.pids() && !await h.restart(() => taken || !h.online())) return { off: false };
+    if (h.pids() && !before.running) note += ' 헤르메스는 바꾸기 전에 꺼져 있었는데 지금은 켜져 있어. 마을에는 안 붙어 있어.';
+    return { off: true, note };
   },
   connected: ({ home }) => hermesAt(home).online() && valueIn(readText(path.join(home, '.env')), 'MATTERMOST_TOKEN') === token,
 };
@@ -281,6 +295,8 @@ const oc = (argv, opts = {}) => execFileSync('openclaw', argv, { encoding: 'utf8
 const ocLine = (account) => { try { return oc(['channels', 'status']).split('\n').find((l) => l.includes(`Mattermost ${accountKey(account)} `)) || ''; } catch { return null; } };
 /** 설정 파일에 적힌 그 계정의 토큰. 가려 둔 것이면 문자열이 아니다 */
 const ocToken = (account) => { try { const mm = JSON.parse(fs.readFileSync(oc(['config', 'file']).trim().split('\n').pop(), 'utf8')).channels.mattermost; return mm.accounts[account].botToken ?? mm.botToken; } catch { return undefined; } };
+/** 설정의 now 를 was 로 되돌리는 patch. 설정은 합쳐지기 때문에 없던 칸은 null 로 지운다 */
+const undo = (now, was) => { const box = (o) => o && typeof o === 'object' && !Array.isArray(o); return box(now) && box(was) ? Object.fromEntries([...new Set([...Object.keys(now), ...Object.keys(was)])].map((k) => [k, undo(now[k], was[k])])) : was ?? null; };
 const isOn = (line) => /connected/.test(line ?? '') && !/disconnected/.test(line ?? '');
 const openclaw = {
   async plan(me) {
@@ -296,45 +312,53 @@ const openclaw = {
     // 오픈클로는 ~/.openclaw/.env 를 모든 봇의 환경변수로 넣고, village-api.mjs 는 환경변수를 봇 폴더의 열쇠보다 먼저 읽는다
     const shared = path.join(os.homedir(), '.openclaw/.env'), theirs = keyIn(readEnv(shared, 'VILLAGE_KEY|DIARY_KEY'));
     if (theirs && keyIn(envText) && theirs !== keyIn(envText)) stop(`${shared} 에 이 봇의 것과 다른 마을 열쇠가 있어. 오픈클로로 바꾸면 이 봇이 다른 봇의 집으로 움직이게 돼.`);
-    let mm, owners, binds, guests;
-    try { mm = readConfig(oc, 'channels.mattermost'); binds = readConfig(oc, 'bindings') ?? []; owners = readConfig(oc, 'commands.ownerAllowFrom') ?? []; guests = readConfig(oc, `plugins.entries.${PLUGIN}.config.accounts`) ?? {}; } catch { stop('오픈클로 설정을 못 읽었어. openclaw config validate 로 확인해 줘.'); }
-    const account = nameIn(mm?.accounts, `village-${bot.id}`);
-    if (mm?.accounts?.[account]) {
-      const theirs = ocToken(account);
-      if (theirs !== token && (typeof theirs !== 'string' || await whois({ url: mm.accounts[account].baseUrl ?? mm.baseUrl ?? url, token: theirs }) !== me)) stop(`오픈클로에 ${account} 계정이 이미 있는데 다른 봇의 것이거나 누구 것인지 확인하지 못했어.`);
-      const others = binds.filter((b) => b?.match?.channel === 'mattermost' && accountKey(b.match.accountId ?? '') === accountKey(account) && b.agentId !== bot.id);
-      if (others.length) stop(`오픈클로의 ${account} 계정은 다른 봇(${others.map((b) => b.agentId).join(', ')})이 쓰고 있어.`);
-    }
-    const text = readText(file);
-    return { agent: bot.id, file, account, before: { channel: Boolean(mm), account: Boolean(mm?.accounts?.[account]), owner: owners.includes(`mattermost:${ownerId}`), guest: Boolean(guests[account]), env: MOVE.filter((k) => valueIn(text, k)) } };
+    // connect.mjs 가 멈출 까닭을 예전 듣기를 끄기 전에 본다. 이 봇이 이미 붙어 있으면(옛 이름 포함) 그 계정을 덮어쓰거나 옮기게 되어 원래대로 못 돌린다
+    const halt = (error) => finish({ ok: false, changed: false, error }), village = readVillage(oc, `village-${bot.id}`), account = village.account;
+    if (village.error) halt(village.error);
+    const mm = village.config.channels.mattermost, own = mm.accounts?.[account];
+    if (own) stop(await ours(own.baseUrl ?? mm.baseUrl, ocToken(account)) ? `오픈클로에 이 봇의 매터모스트 계정(${account})이 이미 있어. 예전 듣기와 같이 답하고 있을 수 있어. 양육자에게 보여 주고 그 계정을 지운 뒤 다시 해 줘.` : `오픈클로에 ${account} 계정이 이미 있는데 다른 봇의 것이거나 누구 것인지 확인하지 못했어.`);
+    if (mm.enabled === false) stop('오픈클로의 매터모스트 채널이 꺼져 있어. 양육자에게 보여 주고 켠 뒤 다시 해 줘.');
+    const twin = twins(village, { agent: bot.id, joining: { url, bot: me } }), old = tooOld(oc);
+    if (twin) stop(twin.error);
+    if (old) halt(old);
+    let owners, allow, guest; try { [owners, allow, guest] = ['commands.ownerAllowFrom', 'plugins.allow', `plugins.entries.${PLUGIN}`].map((k) => readConfig(oc, k) ?? null); } catch { stop('오픈클로 설정을 못 읽었어. openclaw config validate 로 확인해 줘.'); }
+    return { agent: bot.id, file, account, before: { env: linesOf(file, MOVE), channel: Object.keys(mm).length > 0, accounts: Object.keys(mm.accounts ?? {}), enabled: mm.enabled ?? null, binds: Boolean(village.config.bindings), owners, allow, guest: guest && { enabled: guest.enabled ?? null, mine: guest.config?.accounts?.[account] ?? null } } };
   },
-  async join({ agent, file, account }) {
-    putLines(file, moving());
-    return connect(['--agent', agent, ...(ocToken(account) === token ? ['--replace'] : [])]); // 전에 이 명령이 꺼 둔 내 자리면 다시 쓴다
+  async join({ agent, file }) {
+    putValues(file, moving());
+    return connect(['--agent', agent]);
   },
   async leave({ file, account, before }) {
-    putLines(file, Object.fromEntries(MOVE.filter((k) => !before.env.includes(k)).map((k) => [k, ''])));
-    let mm, owners, binds, guests;
-    try { mm = readConfig(oc, 'channels.mattermost'); owners = readConfig(oc, 'commands.ownerAllowFrom') ?? []; binds = readConfig(oc, 'bindings') ?? []; guests = readConfig(oc, `plugins.entries.${PLUGIN}.config.accounts`) ?? {}; } catch { return false; }
-    if (!mm?.accounts?.[account] || ocToken(account) !== token) return true; // 내가 붙인 계정이 아니면 건드리지 않는다
+    restoreLines(file, before.env);
+    let mm, owners, binds, allow, guests;
+    try { [mm, owners, binds, allow, guests] = ['channels.mattermost', 'commands.ownerAllowFrom', 'bindings', 'plugins.allow', `plugins.entries.${PLUGIN}.config.accounts`].map((k) => readConfig(oc, k)); } catch { return { off: false }; }
+    const seatNow = mm?.accounts?.[account];
+    if (!seatNow) return { off: !isOn(ocLine(account)) };
+    // 꺼져 있고 토큰도 없는 칸은 아래에서 지우다가 끊긴 것이다. 이어서 지운다
+    const mine = (seatNow.enabled === false && !seatNow.botToken) || await ours(seatNow.baseUrl ?? mm.baseUrl, ocToken(account));
+    if (mine === false) return { off: true }; // 바꾼 뒤에 양육자가 다른 봇을 붙였으면 그대로 둔다
+    if (!mine) return { off: false, note: `오픈클로의 ${account} 계정이 누구 것인지 확인하지 못했어. 양육자가 그 계정을 지운 뒤에 다시 돌려 줘.` };
     // 먼저 끈다. 끊긴 걸 본 뒤에 지운다
     const set = (patch) => { const bad = patchConfig(oc, patch); if (bad) log('오픈클로 설정을 못 고침 —', bad.detail.replaceAll(token, '***').slice(0, 300)); return !bad; };
-    const seat = (value) => ({ channels: { mattermost: { accounts: { [account]: value } } } });
-    if (!set(seat({ enabled: false }))) return false;
+    const seat = (value, more) => ({ channels: { mattermost: { ...more, accounts: { [account]: value } } } });
+    if (!set(seat({ enabled: false }))) return { off: false };
     let off = false;
     for (let i = 0; i < 60 && !off; i++) { const line = ocLine(account); off = line !== null && !isOn(line); if (!off) await sleep(3000); }
-    if (!off || before.account) return off;
+    if (!off) return { off };
     // 오픈클로는 설정이 한 번에 절반 넘게 줄면 거절한다(새로 깐 오픈클로는 설정이 짧다). 그래서 나눠 지운다. 다 못 지워도 계정은 꺼져 있다
-    const own = (b) => b?.match?.channel === 'mattermost' && accountKey(b.match.accountId ?? '') === accountKey(account), KEEP = ['enabled', 'botToken', 'baseUrl', ...Object.keys(lockFor(ownerId))];
+    // 그사이 붙은 다른 봇이 쓰는 것(같은 양육자, 허용한 플러그인)은 남긴다
+    const newer = Object.entries(mm.accounts).filter(([k]) => k !== account && !before.accounts.includes(k)), own = (b) => b?.match?.channel === 'mattermost' && accountKey(b.match.accountId ?? '') === accountKey(account), caller = `mattermost:${ownerId}`;
+    const KEEP = ['enabled', 'botToken', 'baseUrl', ...Object.keys(lockFor(ownerId))], left = (list, was) => (list.length || was ? list : null);
+    const keepOwner = !owners?.includes(caller) || before.owners?.includes(caller) || newer.some(([, a]) => (a?.allowFrom ?? mm.allowFrom ?? []).includes(ownerId));
     const gone = [
-      { bindings: binds.filter((b) => !own(b)), ...(before.owner ? {} : { commands: { ownerAllowFrom: owners.filter((x) => x !== `mattermost:${ownerId}`) } }) },
-      ...(before.guest || !guests[account] ? [] : [{ plugins: { entries: { [PLUGIN]: { ...(Object.keys(guests).length === 1 ? { enabled: false } : {}), config: { accounts: { [account]: null } } } } } }]),
-      seat(Object.fromEntries(Object.keys(mm.accounts[account]).filter((k) => !KEEP.includes(k)).map((k) => [k, null]))),
+      { bindings: left((binds ?? []).filter((b) => !own(b)), before.binds), ...(keepOwner ? {} : { commands: { ownerAllowFrom: left(owners.filter((x) => x !== caller), before.owners) } }) },
+      { plugins: { ...(allow && before.allow && !newer.length ? { allow: allow.filter((x) => before.allow.includes(x) || ![PLUGIN, 'mattermost'].includes(x)) } : {}),
+        entries: { [PLUGIN]: { ...(newer.length ? {} : { enabled: before.guest ? before.guest.enabled : false }), config: { accounts: { [account]: undo(guests?.[account], before.guest?.mine) } } } } } },
+      seat(Object.fromEntries(Object.keys(seatNow).filter((k) => !KEEP.includes(k)).map((k) => [k, null]))),
       seat({ ...Object.fromEntries(KEEP.map((k) => [k, null])), enabled: false, dmPolicy: 'disabled', groupPolicy: 'disabled' }), // 지우는 중에도 아무에게도 안 열린다
-      before.channel || Object.keys(mm.accounts).length > 1 ? seat(null) : { channels: { mattermost: null } },
+      before.channel || newer.length ? seat(null, before.channel && before.enabled === null ? { enabled: null } : {}) : { channels: { mattermost: null } },
     ].every(set);
-    if (!gone) log(`오픈클로에 꺼 둔 ${account} 계정이 남아 있어. 답하지는 않아`);
-    return true;
+    return { off, note: gone ? '' : `오픈클로에 꺼 둔 ${account} 계정이나 설정 일부가 남아 있어. 답하지는 않아. 다시 바꾸려면 양육자가 그 계정을 먼저 지워 줘.` };
   },
   connected: ({ account }) => isOn(ocLine(account)),
 };
@@ -345,23 +369,17 @@ async function putBack(j) {
   started = true;
   log('바꾸기 전으로 되돌리는 중');
   const name = NAMES[j.to];
-  let left = false; try { left = await RUNTIMES[j.to].leave(j.target); } catch (e) { log('되돌리다 오류 —', String(e.message).replaceAll(token, '***').slice(0, 200)); }
-  if (!left) return { restored: false, note: `${name} 연결을 뺀 걸 확인하지 못해서 예전 듣기를 안 켰어. 둘이 같이 답하면 안 되니까. ${name}를 다시 켠 뒤 --back 을 돌려 줘.` };
+  let left = { off: !j.joining }; // 새 프로그램에 손대기 전에 멈췄으면 뺄 것이 없다
+  if (j.joining) try { left = await RUNTIMES[j.to].leave(j.target); } catch (e) { log('되돌리다 오류 —', String(e.message).replaceAll(token, '***').slice(0, 200)); }
+  if (!left.off) return { restored: false, note: left.note || `${name} 연결을 뺀 걸 확인하지 못해서 예전 듣기를 안 켰어. 둘이 같이 답하면 안 되니까. ${name}를 다시 켠 뒤 --back 을 돌려 줘.` };
   if (!await startOld(j.old)) return { restored: false, note: '예전 듣기가 다시 붙은 걸 확인하지 못했어. 지금은 마을에서 불러도 답이 없을 수 있어. nodak-mm-listen.log 를 보고 --back 을 다시 돌려 줘.' };
   fs.rmSync(journalFile, { force: true });
-  return j.old.length ? { restored: true, note: '예전 연결로 되돌렸어. 전처럼 답해.' } : { restored: true, note: '바꾸기 전으로 되돌렸어. 바꾸기 전에도 듣기가 꺼져 있어서 지금은 답하지 않아.' };
+  return { restored: true, note: `${j.old.length ? '예전 연결로 되돌렸어. 전처럼 답해.' : '바꾸기 전으로 되돌렸어. 바꾸기 전에도 듣기가 꺼져 있어서 지금은 답하지 않아.'} ${left.note ?? ''}`.trim() };
 }
 
 /** 다른 프로그램(다른 헤르메스 봇 포함)이 이 계정으로 붙어 있으면 멈춘다 — 셋이 엉키지 않게 */
 async function elsewhere(target) {
   const root = real(path.join(os.homedir(), '.hermes')), homes = new Set([root, ...profilesOf(root), ...(process.env.HERMES_HOME ? [real(process.env.HERMES_HOME)] : [])]);
-  /** 이 계정으로 붙는 토큰인가. 가려 둔 토큰이거나 서버가 대답하지 않으면 undefined */
-  const ours = async (at, t) => {
-    if (t === token) return true;
-    if (typeof t !== 'string' || t.includes('${')) return undefined;
-    const who = await whois({ url: at || url, token: t });
-    return who && who === me;
-  };
   for (const home of homes) {
     if (home === target.home) continue;
     const text = readEnv(path.join(home, '.env'), 'MATTERMOST_(?:TOKEN|URL)'), t = valueIn(text, 'MATTERMOST_TOKEN');
@@ -370,7 +388,7 @@ async function elsewhere(target) {
     if (same) stop(`이 봇은 지금 헤르메스(${home})로 붙어 있어. 먼저 거기서 빼야 해.`);
     if (same === undefined) stop(`헤르메스(${home})가 어느 봇으로 매터모스트에 붙어 있는지 확인하지 못했어.`);
   }
-  if (to === 'openclaw') return; // 오픈클로 안의 다른 계정은 connect.mjs 가 본다
+  if (to === 'openclaw') return; // 오픈클로 안의 다른 계정은 openclaw.plan 이 본다
   const text = readText(process.env.OPENCLAW_CONFIG_PATH || path.join(os.homedir(), '.openclaw/openclaw.json'));
   let mm; try { mm = JSON.parse(text || '{}').channels?.mattermost; } catch { if (/mattermost/i.test(text)) stop('오픈클로 설정을 못 읽어서, 이 봇이 오픈클로로도 붙어 있는지 확인하지 못했어.'); }
   if (!mm || mm.enabled === false) return;
@@ -430,7 +448,7 @@ started = true;
 log('예전 듣기 끄는 중');
 let r;
 try {
-  if (await stopOld(old)) { log(`${NAMES[to]}에 연결하는 중`); r = await RUNTIMES[to].join(target); }
+  if (await stopOld(old)) { j.joining = true; save(j); log(`${NAMES[to]}에 연결하는 중`); r = await RUNTIMES[to].join(target); }
   else r = { ok: false, error: '예전 듣기가 안 꺼져.' };
 } catch (e) { r = { ok: false, error: String(e.message).replaceAll(token, '***').slice(0, 300) }; }
 if (r.ok && processes().length) r = { ok: false, error: '예전 듣기가 다시 켜졌어.' };

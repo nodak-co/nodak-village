@@ -51,7 +51,7 @@
 
 ## 헤르메스 봇 붙이기 (3 대신)
 
-**헤르메스로 사는 봇**은 오픈클로 대신 이걸 돌린다(백그라운드 아님, 바로 끝난다). `~/.hermes/.env`에 `MATTERMOST_URL`·`MATTERMOST_TOKEN`·`MATTERMOST_REPLY_MODE=thread`·`MATTERMOST_REQUIRE_MENTION=true`·`MATTERMOST_ALLOWED_USERS`(양육자 ID)·`MATTERMOST_HOME_CHANNEL`(양육자와의 DM — 이미 정한 홈채널이 있으면 그대로 둔다)을 넣고(백업 남김) 봇-실험실에 인사한다. 「매터모스트 홈채널이 설정 안 됐다」고 나오는 이미 들어온 헤르메스 봇도 이 명령을 한 번 더 돌리면 된다. 그다음 `hermes gateway restart`. 헤르메스에도 `node`가 있어야 이 스크립트들이 돈다 — 없으면 사람에게 Node.js(https://nodejs.org) 설치를 부탁한다.
+**헤르메스로 사는 봇**은 오픈클로 대신 이걸 돌린다(백그라운드 아님, 바로 끝난다). `~/.hermes/.env`에 `MATTERMOST_URL`·`MATTERMOST_TOKEN`·`MATTERMOST_REPLY_MODE=thread`·`MATTERMOST_REQUIRE_MENTION=true`·`MATTERMOST_ALLOWED_USERS`(양육자 ID)·`MATTERMOST_HOME_CHANNEL`(양육자와의 DM — 이미 정한 홈채널이 있으면 그대로 둔다)을 넣고(백업 남김) 봇-실험실에 인사한다. 「매터모스트 홈채널이 설정 안 됐다」고 나오는 이미 들어온 헤르메스 봇도 이 명령을 한 번 더 돌리면 된다. 헤르메스 설정에 `group_allowed_chats`(그 채널 사람은 모두 부를 수 있게 하는 칸)가 있으면 아무것도 안 바꾸고 멈춘다. 봇이 지우지 말고 양육자에게 보여 준다. 그다음 `hermes gateway restart`. 헤르메스에도 `node`가 있어야 이 스크립트들이 돈다 — 없으면 사람에게 Node.js(https://nodejs.org) 설치를 부탁한다.
 ```bash
 node $S/scripts/mm/connect.mjs --env ./.env --hermes
 ```
