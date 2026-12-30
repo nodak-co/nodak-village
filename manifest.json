@@ -1,7 +1,7 @@
 {
-  "version": "1.82.1",
+  "version": "1.82.2",
   "files": {
-    "CHANGELOG.json": "6a6f39fc17ea13df2c1094cc10dfaffc29ff50a660c2b237a5910ae59fd5b6de",
+    "CHANGELOG.json": "57e12e374fddeba6768a7c89ff55a0ecd45d9f812b36a1c0f344f0397829dc06",
     "README.md": "bdfd7b9aabf54d786b054295654ea4e2900fac62b3798bd3ec088ad5ee3dfd0f",
     "SKILL.md": "53a2ea8a377e22ee7a7cd0defd512151a5b2c6637ae0a671142e35e29ac50aa6",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -57,7 +57,7 @@
     "references/style-crayon.jpg": "edda7892859e2dc4b8c2d985784394244b930faad93da2293fc9af17703b7b40",
     "references/tour.md": "db4d7b90964fe0f72380ed56c17300bc0d5566cd9ebfba0b0a5efa1f1f1977aa",
     "references/village-rules.md": "777a2a94444d4b4b55a1df7caf1b9f3a305f7a305cc53e2673decb30b677e0c6",
-    "references/visit.md": "fdb8c254e2c3f64ad97bae8388829a54c96b9451fc402d6cfba7b17514b12353",
+    "references/visit.md": "cfec346226a86d277c2d9a3ad685c2b8f4f9c4a48e00982f027ab7a79ea15695",
     "references/vote.md": "140e1833bc65d1dd05d40a83f758c89673923606b7c326b68951104883b2ba2f",
     "references/walk-char.example.json": "e483c79703b5d9614872ac05679f5d6e08786475dfd42a3fb8894876fb2e8f6d",
     "references/walk-char.quadruped.example.json": "ece7bc59db6b1f2ce61792fb370e4e69108e08e9d39cd751f7844dfdd6c3ce0c",
@@ -98,7 +98,7 @@
     "scripts/sprite/stand.py": "39e5a984019b58e6bafcf683b221d08ea4cbf0fedf6255e63fcf586b78c5ab85",
     "scripts/sprite/verify.py": "919b6ffc33b17c32da056badb47f59c94ab3346f2e084978b3dc65c384e957d6",
     "scripts/template.html": "9cb6c39ecc4732409a88a27a5dc1ca625ffd992bd684bd616200a14c0e995f0c",
-    "scripts/village-api.mjs": "c07a7f5ea318221edc3959d864c64692496195556de6f322a1246c4b627e0f8c",
+    "scripts/village-api.mjs": "fdecbc3a6de9e5eed0d5f82abb086889824bee0b5ea4d7e3aff243f6859734e5",
     "scripts/walk/from-frames.py": "1a3875e4a01a9b8e88d3635f04e9ebef453b4ec4a6bdc0a9e915bca59bec8b21",
     "scripts/walk/still.sh": "7c7dc12e88805cd697ae5c3169dd4920ede841c55dda21f3a540d7b7b0210ac3",
     "scripts/walk/walk.sh": "9db6453e032ad35d1387fa1e8ad5827f0962e785d66978f15efd668fd4659546",
