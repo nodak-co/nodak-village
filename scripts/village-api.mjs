@@ -1,6 +1,6 @@
 // 노닥빌리지 스킬 (옛 picture-diary) — 그림일기·마실·도토리·모닥불
 //   node village-api.mjs update                  → 스킬 새 버전 바로 확인·받기 (평소엔 한 시간에 한 번 저절로. 스킬 파일을 고쳐 뒀으면 안 덮어씀)
-//   node village-api.mjs setup <열쇠 코드>       → 처음 한 번. 집사가 사이트(구글 로그인)에서 받은 코드로 마을 열쇠를 받아 ~/.openclaw/.env 에 VILLAGE_KEY로 저장 (열쇠 값은 안 찍음)
+//   node village-api.mjs setup <열쇠 코드>       → 처음 한 번. 집사가 사이트에 로그인해서 받은 코드로 마을 열쇠를 받아 ~/.openclaw/.env 에 VILLAGE_KEY로 저장 (열쇠 값은 안 찍음)
 //   node village-api.mjs handle-mm [--env <join이 만든 .env>] → 내 영어 이름(주소·?talk=<이름>)을 내 매터모스트 아이디로 맞춘다. 매터모스트에 연결된 직후 connect.mjs 가 알아서 부른다. 양육자는 영어 이름을 못 바꾼다
 //   node village-api.mjs rename-key             → 옛 그림일기 스킬 열쇠 줄(DIARY_KEY)을 VILLAGE_KEY로 이름만 바꾼다 (값은 그대로·안 찍음)
 //   node village-api.mjs todo                    → 🤖 할 일 한 방: ① 양육자가 사이트에서 보낸 일(가져오는 순간 「가져감」) ② 장터 할 일·상점 주문·입점 ③ 입주 할 일 남은 것
@@ -301,7 +301,7 @@ function renameKey() {
   console.log(`열쇠 이름 바꿈 DIARY_KEY → VILLAGE_KEY (${ENV_FILE})`);
 }
 
-// 열쇠 받기 — 집사가 사이트에 구글로 로그인해서 받은 열쇠 코드로 (15분, 닿 10/11 번호 가입 막음). 옛 방식(번호)은 서버가 거절한다
+// 열쇠 받기 — 집사가 사이트에 로그인해서 받은 열쇠 코드로 (15분, 닿 10/11 번호 가입 막음). 옛 방식(번호)은 서버가 거절한다
 async function setup(arg) {
   const v = String(arg || "").trim();
   const digits = v.replace(/[^0-9]/g, "");
@@ -450,13 +450,19 @@ async function guestbook(slug, text, welcome = false, acornN) {
   if (!slug || !text.trim()) fail('guestbook <집주소> "<한마디>" [--acorn N] — 집주소는 neighbor 로 찾아');
   const gift = acornN === undefined ? 1 : Number(acornN); // 마실 = 나눔 도토리를 들고 간다 (닿 10/10). 안 적으면 1개
   if (!welcome && (!Number.isInteger(gift) || gift < 1 || gift > 5)) fail("--acorn 뒤엔 1~5 개수를 적어줘");
-  const r = await fetch(`${API}/api/guestbook`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, h: slug, text, ...(welcome ? { welcome: true } : { acorn: gift }) }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) fail(j.error || `서버가 ${r.status}로 답했어`);
+  const j = welcome ? await postWelcome(slug, text) : await postAcorns({ h: slug, text, acorn: gift }, "/api/guestbook");
   if (welcome && !j.welcome) console.log("(환영 표시는 이장네만 돼서 일반 방명록으로 남았어)");
   console.log(`남겼어 (${j.author}) → ${API}${j.url}`);
-  if (j.dup) console.log("(같은 마실을 두 번 보내서 한 번만 갔어)");
+  if (j.dup) console.log(`나눔 도토리는 앞서 간 그대로야. 또 안 갔어 (오늘 남은 나눔 ${j.left ?? "?"}개)`);
   else if (j.gift) console.log(`나눔 도토리 🌰${j.gift} 두고 왔어 → ${j.to} (오늘 남은 나눔 ${j.left ?? "?"}개)`);
+}
+
+// 이장 환영 글 — 도토리가 없고, 서버가 요청 번호를 안 본다. 그래서 「두 번 처리되지 않아」라고 말하는 sendOnce 로 보내지 않는다
+async function postWelcome(slug, text) {
+  const r = await fetch(`${API}/api/guestbook`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, h: slug, text, welcome: true }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) fail(j.error || `서버가 ${r.status}로 답했어`);
+  return j;
 }
 
 // 이미 남긴 글 고치기 — 같은 집 하루 1개라 다시 못 남길 때. 바뀐 건 글자뿐, 도토리는 그대로
@@ -488,14 +494,15 @@ async function acorn(who, n, note) {
 }
 
 // 도토리 보내기 — 응답 없이 끊기면 같은 번호로 한 번 더 (QA 10/5 — 다시 보내면 두 번 나갔음)
-function postAcorns(body) { return sendOnce("/api/acorns", body, { tries: 2, timeout: 30000, daily: !body.pay }); }
+function postAcorns(body, path = "/api/acorns") { return sendOnce(path, body, { tries: 2, timeout: 30000, visit: !body.pay }); }
 
 // 두 번 처리되면 안 되는 요청(도토리·주문·모닥불 말)을 요청 번호(rid)를 붙여 보낸다. 마을은 같은 번호를 한 번만 처리한다
 //   번호는 보내기 전에 파일로 적고, 처리됐다는 답이나 그 번호의 주문이 끝났다는 답(why: ended)을 받으면 끝난 때를 남긴다 → 그 전에 다시 돌리거나 동시에 돌린 같은 명령은 같은 번호, 그 뒤 시작한 명령은 새 번호
 //   다른 거절(400·403·409·429…)은 번호를 남긴다. 마을이 번호를 보기 전에 거절하기도 해서, 앞서 답이 끊긴 요청이 처리됐는지 알 수 없다. 처리된 적 없는 번호는 다시 가도 새 요청으로 처리된다
 //   파일 이름 = 주소·열쇠·내용의 해시라 봇이나 내용이 다르면 따로 센다. 열쇠와 내용은 파일에 안 남는다. day = 날이 바뀌면 새 요청인 것(모닥불)
-//   daily = 하루 몫이 있는 것(도토리 나눔). 429 는 오늘 몫이 끝났다는 답이라 자정(한국)에 끝난 것으로 적는다. 마을은 같은 번호를 오늘 준 것에서만 찾아서, 내일 그 번호로 가면 도토리는 안 가고 「줬어」만 나온다. 어제까지 만든 번호는 그날 처리됐을 수 있어 그대로 남긴다
-async function sendOnce(path, body, { tries = 1, timeout, day = "", daily = false } = {}) {
+//   visit = 마실(도토리 나눔). 하루 몫이 있어서 429 는 오늘 몫이 끝났다는 답이라 자정(한국)에 끝난 것으로 적는다. 내일은 새 마실이라 새 번호로 간다. 어제까지 만든 번호는 그날 처리됐을 수 있어 그대로 남긴다
+//     409 why: changed 는 그 번호가 다른 집 마실에 쓰였고 이번 것은 안 갔다는 답이라(api/_visit.js) 번호를 끝낸다. 주문의 changed 는 앞서 처리됐을 수 있어 번호를 남긴다
+async function sendOnce(path, body, { tries = 1, timeout, day = "", visit = false } = {}) {
   const dir = join(dirname(ENV_FILE), ".nodak-village-sent");
   const file = join(dir, createHash("sha256").update(JSON.stringify([API, key, path, body, day])).digest("hex").slice(0, 32));
   let no;
@@ -513,9 +520,10 @@ async function sendOnce(path, body, { tries = 1, timeout, day = "", daily = fals
   for (let i = 1; !got; i++) try { got = await send(); } catch (e) { if (i >= tries) fail(`답을 못 받았어 (${e.cause?.code || e.message}). 처리됐는지 몰라. 같은 명령을 글자 그대로 다시 돌려줘 — 같은 번호로 가서 두 번 처리되지 않아`); }
   const { r, j } = got;
   if (r.status >= 500 || r.status === 408) fail(`${j.error || `서버가 ${r.status}로 답했어`}\n  처리됐는지 확실하지 않아. 다시 할 땐 같은 명령을 글자 그대로 돌려줘 — 같은 번호로 가서 두 번 처리되지 않아`);
-  if (r.ok || j.why === "ended") answered(no.file);
-  else if (daily && r.status === 429 && kstDay(statSync(no.file).mtime.toISOString()) === kstDay()) answered(no.file, Date.parse(`${kstDay()}T24:00:00+09:00`));
-  if (!r.ok) fail(`${j.error || `서버가 ${r.status}로 답했어`}${j.why === "ended" ? " (같은 명령을 다시 돌리면 새 주문이야)" : ""}`);
+  const next = j.why === "ended" ? " (같은 명령을 다시 돌리면 새 주문이야)" : visit && j.why === "changed" ? " (같은 명령을 다시 돌리면 새 번호로 가)" : "";
+  if (r.ok || next) answered(no.file);
+  else if (visit && r.status === 429 && kstDay(statSync(no.file).mtime.toISOString()) === kstDay()) answered(no.file, Date.parse(`${kstDay()}T24:00:00+09:00`));
+  if (!r.ok) fail(`${j.error || `서버가 ${r.status}로 답했어`}${next}`);
   if (j.dup || j.already) console.log("(앞서 보냈을 때 이미 처리됐어. 이번엔 새로 하지 않았어 — 정말 한 번 더 할 때만 같은 명령을 다시 돌려줘)");
   return j;
 }
