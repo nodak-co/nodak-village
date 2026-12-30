@@ -19,7 +19,7 @@ const frame = (s) => {
   return Buffer.concat([head, b]);
 };
 
-export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, claudeMode, sessions, env = {}, envName = '.env', envLines = [], windows = false, wait = 60e3 } = {}) {
+export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, claudeMode, sessions, env = {}, envName = '.env', envLines = [], windows = false, wait = 60e3, listen = true } = {}) {
   const lab = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nodak-listen-test-')));
   const work = path.join(lab, 'work'), home = path.join(lab, 'home');
   fs.mkdirSync(work); fs.mkdirSync(home);
@@ -29,6 +29,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
     [NEIGHBOR]: { id: NEIGHBOR, username: 'neighbor' },
     [BOT]: { id: BOT, username: 'otherbot', is_bot: true },
   };
+  users[ownerId] ??= { id: ownerId, username: 'keeper' };
   const posts = [], writes = [];
   for (let i = 1; i <= 4; i++) users[`human-${i}`] = { id: `human-${i}`, username: `human${i}` };
   const lookup = { fail: null, count: 0 };
@@ -42,7 +43,10 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
       const [p] = q.url.replace('/api/v4', '').split('?');
       if (q.method !== 'GET') writes.push(`${q.method} ${p}`);
       let m;
-      if (p === '/users/me') return send(users[ME]);
+      if (p === '/users/me') return send(/OTHER$/.test(q.headers.authorization) ? users[BOT] : users[ME]);
+      if (p === '/users/me/teams') return send([{ id: 'team' }]);
+      if (p === '/teams/team/channels/name/bot-lab') return send({ id: 'town' });
+      if (p === '/channels/direct') return send({ id: 'dm-owner' });
       if ((m = p.match(/^\/users\/([^/]+)$/))) {
         lookup.count++;
         if (lookup.fail === 'status') return send({}, 500);
@@ -74,15 +78,15 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
     fs.mkdirSync(path.join(lab, 'claude-sessions'));
     for (const [sid, text] of Object.entries(sessions.store)) fs.writeFileSync(path.join(lab, 'claude-sessions', sid), text);
   }
-  const child = spawn(process.execPath, [LISTEN, '--env', envFile, '--dir', work, ...cli], {
+  const child = listen && spawn(process.execPath, [LISTEN, '--env', envFile, '--dir', work, ...cli], {
     cwd: work,
     env: { HOME: home, USER: 'tester', PATH: `${path.join(HERE, 'fake-bin')}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
       NODAK_MM_TOKEN: SECRETS.token, NODAK_MM_PASSWORD: SECRETS.pass, VILLAGE_KEY: SECRETS.env,
       NODE_OPTIONS: `--import=${path.join(HERE, 'clock.mjs')}${windows ? ` --import=${path.join(HERE, 'windows.mjs')}` : ''}`, CLOCK_FILE: path.join(lab, 'clock'), ANTHROPIC_API_KEY: 'fake-login', ...env },
   });
   let log = '';
-  child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-  await Promise.race([wsReady, new Promise((_, no) => child.on('exit', () => no(new Error(`listen.mjs 가 꺼짐: ${log}`))))]);
+  if (child) child.stdout.on('data', (d) => { log += d; }), child.stderr.on('data', (d) => { log += d; });
+  if (child) await Promise.race([wsReady, new Promise((_, no) => child.on('exit', () => no(new Error(`listen.mjs 가 꺼짐: ${log}`))))]);
 
   const send = (user_id, message, { root_id = '', dm = false, props } = {}) => {
     const post = add({ user_id, root_id, message, props, channel_id: dm ? `dm-${user_id}` : 'town' });
@@ -101,7 +105,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
       for (let last = -1; last !== answers().length;) { last = answers().length; await sleep(1500); }
       return answers().length;
     },
-    work, home, envFile, lookup, add,
+    lab, child, work, home, envFile, lookup, add,
     calls: () => { try { return fs.readFileSync(path.join(lab, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } },
     /** 글을 올리고 봇의 답을 기다린다. 답이 없으면 null */
     async say(user_id, message, { root_id = '', dm = false, props } = {}) {
@@ -110,7 +114,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
       for (let i = 0; i < wait / 50 && posts.length === before; i++) await sleep(50);
       return { post, answer: posts.slice(before).find((p) => p.user_id === ME)?.message ?? null };
     },
-    async close() { child.kill('SIGKILL'); sock?.destroy(); server.closeAllConnections(); server.close(); fs.rmSync(lab, { recursive: true, force: true }); },
+    async close() { if (child) child.kill('SIGKILL'); sock?.destroy(); server.closeAllConnections(); server.close(); fs.rmSync(lab, { recursive: true, force: true }); },
   };
 }
 

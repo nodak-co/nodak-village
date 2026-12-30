@@ -3,6 +3,7 @@
 // 게이트웨이가 다시 뜨는 동안 내 턴이 끊길 수 있어서 반드시 백그라운드로 돌린다:
 //   nohup node connect.mjs --env ./.env --agent <agentId> > nodak-mm-connect.log 2>&1 &
 // 계정 이름은 village-<agentId>로 고정(예 village-bboya) — 한 게이트웨이에 봇이 여럿이어도 안 겹친다. --account로만 바꾼다.
+// --switching: 이미 마을에 사는 봇이 프로그램만 바꿀 때(switch.mjs) — 입주 인사와 영어 이름 맞추기를 건너뛴다
 // 결과는 로그 마지막 줄의 RESULT {...} 한 줄.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -126,6 +127,7 @@ if (args.hermes) {
   if (open && !guard) finish({ ok: false, error: '양육자 말고 다른 사람도 이 봇을 부를 수 있게 열려 있는데 도구 가드가 꺼져 있어. 가드를 켜거나 MATTERMOST_ALLOWED_USERS 를 양육자만 남기고 다시 해 줘.', backup });
   fs.writeFileSync(hpath, text, { mode: 0o600 });
   log('헤르메스 설정 넣음', hpath);
+  if (args.switching) finish({ ok: true, runtime: 'hermes', guard, env: hpath, username, homeChannel, backup });
   const posted = await greet();
   const handle = syncHandle();
   finish({ ok: true, runtime: 'hermes', handle, guard, env: hpath, username, owner: ownerName || null, greeted: posted, botFlagRequested: posted, homeChannel, backup, next: 'hermes gateway restart' });
@@ -269,6 +271,7 @@ if (!/connected/.test(line) || /disconnected/.test(line)) {
 const guard = await guestReady(oc, ACCOUNT, ownerId, guest);
 if (!guard.ok) finish({ ok: false, account: ACCOUNT, guard: false, error: guard.error, state: guard.state, backup });
 log('이웃 보호 켜짐');
+if (args.switching) finish({ ok: true, guard: true, account: ACCOUNT, username, status: line.trim(), backup });
 
 const posted = await greet();
 const handle = syncHandle();

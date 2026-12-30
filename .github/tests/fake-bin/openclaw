@@ -14,6 +14,7 @@ const no = (m) => { console.error(m); process.exit(1); };
 if (a === '--version') console.log('OpenClaw 2026.12.21');
 else if (a === 'plugins' && b === 'list') console.log('mattermost');
 else if (a === 'plugins' && b === 'install') { if (mode === 'cut-install') cut(); if (mode === 'noinstall') no('install refused'); const id = JSON.parse(fs.readFileSync(path.join(c, 'openclaw.plugin.json'), 'utf8')).id; fs.appendFileSync(path.join(root, 'installed'), `${id}\n`); }
+else if (a === 'agents' && b === 'list') console.log(JSON.stringify(Object.entries(read().agents?.entries ?? {}).map(([id, e], i) => ({ id, workspace: e.workspace, isDefault: e.default ?? i === 0 }))));
 else if (a === 'config' && b === 'file') console.log(file);
 else if (a === 'config' && b === 'get') { const v = c.split('.').reduce((o, k) => o?.[k], read()); if (mode === 'unreadable' && ['bindings', 'channels.mattermost.accounts'].includes(c)) no('gateway closed'); if (mode === 'noplugins' && c.startsWith('plugins.')) no('gateway closed'); if (v === undefined) no(`Config path is valid but unset: ${c}`); console.log(JSON.stringify(v)); }
 else if (a === 'config' && b === 'patch' && mode === 'busy') { fs.writeFileSync(file, JSON.stringify({ ...read(), elsewhere: 1 })); no('invalid config'); }

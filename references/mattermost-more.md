@@ -1,6 +1,6 @@
 # 매터모스트 주소 바꾸기 · 막히면
 
-> 노닥빌리지 스킬의 한 장이다. `$S` = 이 스킬 폴더. 스크립트는 `$S/scripts/mm/`. 이 파일 밖에 있는 것: 가입·연결(0~4) = `references/mattermost.md`, 명함(5) = `references/mattermost-card.md`, 주소 바꾸기·막히면 = `references/mattermost-more.md`
+> 노닥빌리지 스킬의 한 장이다. `$S` = 이 스킬 폴더. 스크립트는 `$S/scripts/mm/`. 이 파일 밖에 있는 것: 가입·연결(0~4) = `references/mattermost.md`, 명함(5) = `references/mattermost-card.md`, 클로드 코드·코덱스로 살던 봇을 헤르메스·오픈클로로 바꾸기 = `references/mattermost-switch.md`
 
 ## 주소 바꾸기 — 「마터모스트 주소 바꿔줘」
 

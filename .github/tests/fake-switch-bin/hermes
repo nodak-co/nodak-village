@@ -1,0 +1,25 @@
+#!/usr/bin/env node
+// 가짜 hermes — 설정은 $HERMES_HOME/config.json, 돌고 있는 게이트웨이는 $HERMES_HOME/gateway_state.json (진짜와 같은 칸). $HERMES_HOME/mode: service(등록돼 있어 restart 명령이 끝남. 없으면 그 명령이 그대로 게이트웨이가 된다) · refuse(매터모스트에 못 붙음) · busy(첫 다시 켜기를 거절) · unset(설정을 못 바꿈)
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+const home = process.env.HERMES_HOME, at = (f) => path.join(home, f), text = (f) => { try { return fs.readFileSync(at(f), 'utf8'); } catch { return ''; } };
+const [a, b, k, v] = process.argv.slice(2), mode = text('mode').trim(), config = JSON.parse(text('config.json') || '{}');
+const put = () => fs.writeFileSync(at('config.json'), JSON.stringify(config));
+fs.appendFileSync(at('calls'), `${process.argv.slice(2).join(' ')}\n`);
+const no = (m) => { console.error(m); process.exit(1); };
+const gateway = () => {
+  const old = JSON.parse(text('gateway_state.json') || '{}').pid;
+  if (old) try { process.kill(old, 'SIGKILL'); } catch {}
+  const token = (text('.env').match(/^MATTERMOST_TOKEN=(.+)$/m) || [])[1];
+  fs.writeFileSync(at('gateway_state.json'), JSON.stringify({ pid: process.pid, platforms: token ? { mattermost: { state: mode === 'refuse' ? 'retrying' : 'connected', updated_at: new Date().toISOString(), writer_pid: process.pid } } : {} }));
+  setInterval(() => { if (!fs.existsSync(home)) process.exit(); }, 500);
+};
+if (a === 'config' && b === 'get') { if (config[k] === undefined) no(`${k} is not set`); console.log(typeof config[k] === 'string' ? config[k] : JSON.stringify(config[k])); }
+else if (a === 'config' && b === 'set') { if (mode === 'unset') no('cannot write'); config[k] = JSON.parse(v); put(); }
+else if (a === 'config' && b === 'unset') { delete config[k]; put(); }
+else if (a === 'gateway' && b === 'restart') {
+  if (mode === 'busy' && !fs.existsSync(at('refused'))) { fs.writeFileSync(at('refused'), ''); no('gateway is busy'); }
+  if (mode === 'service') spawn(process.execPath, [process.argv[1], 'gateway', 'run'], { detached: true, stdio: 'ignore' }).unref(); else gateway();
+} else if (a === 'gateway' && b === 'run') gateway();
+else no(`모르는 명령 ${process.argv.slice(2).join(' ')}`);
