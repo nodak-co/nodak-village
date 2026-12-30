@@ -14,7 +14,7 @@ export function statusRows(cfg, env) {
     const accountId = normalizeAccountId(name), a = resolveAccountConfig(cfg, accountId), byEnv = accountId === 'default' ? env : {};
     const token = a.botToken ?? byEnv.MATTERMOST_BOT_TOKEN, baseUrl = (a.baseUrl ?? byEnv.MATTERMOST_URL)?.replace(/\/+$/, '').replace(/\/api\/v4$/i, '');
     if (mm.enabled === false || a.enabled === false) return { accountId, enabled: false };
-    const probe = token === 'DEAD' ? { ok: false, status: 401, error: 'Unauthorized' } : token === 'STUCK' ? { ok: false, error: 'timeout' } : { ok: true, status: 200, bot: token === 'OTHER' || /other\.example/.test(baseUrl) ? { id: 'other', username: 'other' } : { id: 'me', username: 'dubu' } };
+    const probe = token === 'DEAD' ? { ok: false, status: 401, error: 'Unauthorized' } : token === 'STUCK' ? { ok: false, error: 'timeout' } : { ok: true, status: 200, bot: /(^|-)OTHER$/.test(token) || /other\.example/.test(baseUrl) ? { id: 'other', username: 'other' } : { id: env.FAKE_ME ?? 'me', username: 'dubu' } };
     return { accountId, enabled: true, configured: Boolean(token && baseUrl), baseUrl, ...(token && baseUrl ? { probe } : {}) };
   });
 }
