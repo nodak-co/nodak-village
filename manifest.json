@@ -90,7 +90,7 @@
     "scripts/mm/openclaw-guest/index.mjs": "176c92327d4f0a295485b76b523c7a3b4b2084a0867edd9dc645b2370ddb6988",
     "scripts/mm/openclaw-guest/openclaw.plugin.json": "9067ba3d031cadb6c8a1704dd5adaf9756a09a3983f287f48453b563dd2c5228",
     "scripts/mm/openclaw-guest/package.json": "9d18ee1d29cf5fb67ec919b61c7b398c549607f66d056365461c99c335e2e4a5",
-    "scripts/mm/switch.mjs": "4f5cf3b7b7973f5f2247be845137e5929faaf1a393920c1692dacee997e7151f",
+    "scripts/mm/switch.mjs": "eba604313feefbe8f7be0b7c04e30413819aba7d9cba86c9feedd2e1ab5f79de",
     "scripts/render.mjs": "66218f1b52b309ba1d123f8b978ff65ef9eaa6f8212f23bbfa43918278449ec4",
     "scripts/sprite/base.py": "f08a87cdc442b2b798b546e1e1f8fce73687dc38cb651a75c459d2daf9c50a9c",
     "scripts/sprite/codex-gen.sh": "0a8c28e02447f564643421602a00580e1d26f1ec943bc0ab72a5cdb56d9008f0",

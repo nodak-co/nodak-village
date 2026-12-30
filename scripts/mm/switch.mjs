@@ -380,7 +380,7 @@ async function putBack(j) {
   if (!left.off) return { restored: false, note: left.note || `${name} 연결을 뺀 걸 확인하지 못해서 예전 듣기를 안 켰어. 둘이 같이 답하면 안 되니까. ${name}를 다시 켠 뒤 --back 을 돌려 줘.` };
   if (!await startOld(j.old)) return { restored: false, note: '예전 듣기가 다시 붙은 걸 확인하지 못했어. 지금은 마을에서 불러도 답이 없을 수 있어. nodak-mm-listen.log 를 보고 --back 을 다시 돌려 줘.' };
   if (!left.rest) fs.rmSync(journalFile, { force: true }); // 다 못 지웠으면 기록을 남겨서 다시 돌릴 때 이어서 지운다
-  return { restored: true, note: `${j.old.length ? '예전 연결로 되돌렸어. 전처럼 답해.' : '바꾸기 전으로 되돌렸어. 바꾸기 전에도 듣기가 꺼져 있어서 지금은 답하지 않아.'} ${left.note ?? ''}${left.rest ? ' --back 을 다시 돌리면 이어서 지워.' : ''}`.trim() };
+  return { restored: true, rest: left.rest, note: `${j.old.length ? '예전 연결로 되돌렸어. 전처럼 답해.' : '바꾸기 전으로 되돌렸어. 바꾸기 전에도 듣기가 꺼져 있어서 지금은 답하지 않아.'} ${left.note ?? ''}${left.rest ? ' --back 을 다시 돌리면 이어서 지워.' : ''}`.trim() };
 }
 
 /** 다른 프로그램(다른 헤르메스 봇 포함)이 이 계정으로 붙어 있으면 멈춘다 — 셋이 엉키지 않게 */
@@ -439,7 +439,7 @@ if (journal?.done && journal.to !== to) stop(`이 봇은 전에 ${NAMES[journal.
 if (journal) {
   log(journal.done ? '전에 바꾼 연결이 끊겨 있음' : '전에 바꾸다가 끊긴 기록이 있음');
   const r = await putBack(journal);
-  if (!r.restored) finish({ ok: false, error: r.note });
+  if (!r.restored || r.rest) finish({ ok: false, error: r.note }); // 다 못 지웠는데 새로 바꾸면 남은 것을 적은 기록이 덮인다
 }
 
 const target = await RUNTIMES[to].plan(me);

@@ -211,6 +211,9 @@ describe('바꾼 뒤에 달라진 것이 있어도 둘이 같이 답하지 않�
   it('오픈클로 설정을 다 못 지우면 예전 듣기는 켜고 기록을 남긴다. 다시 --back 이면 끝까지 지운다', {}, async (t) => {
     const was = all(t); assert.equal((await t.switch(['--to', 'openclaw'])).ok, true);
     const r = await t.switch(['--back'], { mode: 'keepseat' }); assert.equal(r.ok, true, r.o); assert.match(r.note, /남아 있어.*다시 돌리면/); await asBefore(t); assert.equal(t.oc().channels.mattermost.accounts[ACCT].enabled, false);
+    // 바꾸다 실패해서 되돌렸을 때의 기록에는 done 이 없다
+    const journal = path.join(t.work, '.nodak-mm-switch.json'), { done, ...failed } = JSON.parse(fs.readFileSync(journal, 'utf8')), kept = JSON.stringify(failed); assert.equal(done, true); fs.writeFileSync(journal, kept);
+    const on = await t.switch(['--to', 'hermes'], { mode: 'keepseat' }); assert.equal(on.ok, false, on.o); assert.match(on.error, /남아 있어/); await asBefore(t); assert.equal(fs.readFileSync(journal, 'utf8'), kept);
     const again = await t.switch(['--back']); assert.equal(again.ok, true, again.o); await asBefore(t); assert.deepEqual(all(t), was); assert.ok(!fs.existsSync(path.join(t.work, '.nodak-mm-switch.json')));
   });
   it('오픈클로의 토큰을 가려 둔 뒤 --back 이면 예전 듣기를 안 켜고 알린다', {}, async (t) => {
