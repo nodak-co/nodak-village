@@ -191,13 +191,27 @@ describe('바꾼 뒤에 달라진 것이 있어도 둘이 같이 답하지 않�
     assert.equal(line(t.hermesEnv(), 'MATTERMOST_TOKEN'), undefined); assert.equal(t.oc().channels?.mattermost, undefined);
   });
   it('헤르메스에 다른 봇을 붙인 뒤 --back', {}, async (t) => {
-    assert.equal((await t.switch(['--to', 'hermes'])).ok, true); fs.writeFileSync(path.join(t.hh, '.env'), t.hermesEnv().replace(`MATTERMOST_TOKEN=${SECRETS.token}`, 'MATTERMOST_TOKEN=X-OTHER'));
+    assert.equal((await t.switch(['--to', 'hermes'])).ok, true); fs.writeFileSync(path.join(t.hh, '.env'), t.hermesEnv().replace(`MATTERMOST_TOKEN=${SECRETS.token}`, 'MATTERMOST_TOKEN=X-OTHER').replace(/^NODAK_MM_TOKEN=.*$/m, 'NODAK_MM_TOKEN=X-OTHER'));
     const r = await t.switch(['--back']); assert.equal(r.ok, true, r.o); assert.equal(t.listeners().length, 1); assert.equal(await t.answers(), true);
-    assert.equal(line(t.hermesEnv(), 'MATTERMOST_TOKEN'), 'X-OTHER'); assert.equal(line(t.hermesEnv(), 'VILLAGE_KEY'), undefined);
+    assert.equal(line(t.hermesEnv(), 'MATTERMOST_TOKEN'), 'X-OTHER'); assert.equal(line(t.hermesEnv(), 'NODAK_MM_TOKEN'), 'X-OTHER'); assert.equal(line(t.hermesEnv(), 'VILLAGE_KEY'), undefined);
+  });
+  it('원래 관리자이던 양육자는 명단에 사람을 더한 뒤 --back 해도 남는다', {}, async (t) => {
+    fs.writeFileSync(path.join(t.hh, 'config.json'), JSON.stringify({ ...t.hermesConfig(), 'mattermost.allow_admin_from': [OWNER] }));
+    assert.equal((await t.switch(['--to', 'hermes'])).ok, true); fs.writeFileSync(path.join(t.hh, 'config.json'), JSON.stringify({ ...t.hermesConfig(), 'mattermost.allow_admin_from': [OWNER, FRIEND] }));
+    const r = await t.switch(['--back']); assert.equal(r.ok, true, r.o); await asBefore(t); assert.deepEqual(t.hermesConfig()['mattermost.allow_admin_from'], [OWNER, FRIEND]);
+  });
+  it('헤르메스 관리자 명단에 사람을 더한 뒤 --back: 양육자만 뺀다', {}, async (t) => {
+    assert.equal((await t.switch(['--to', 'hermes'])).ok, true); fs.writeFileSync(path.join(t.hh, 'config.json'), JSON.stringify({ ...t.hermesConfig(), 'mattermost.allow_admin_from': [OWNER, FRIEND] }));
+    const r = await t.switch(['--back']); assert.equal(r.ok, true, r.o); await asBefore(t); assert.deepEqual(t.hermesConfig(), { 'mattermost.allow_admin_from': [FRIEND] });
   });
   it('오픈클로의 그 자리에 다른 봇을 붙인 뒤 --back', {}, async (t) => {
-    assert.equal((await t.switch(['--to', 'openclaw'])).ok, true); patch(t, (o) => { o.channels.mattermost.accounts[ACCT].botToken = 'X-OTHER'; });
-    const was = t.oc().channels, r = await t.switch(['--back']); assert.equal(r.ok, true, r.o); await asBefore(t); assert.deepEqual(t.oc().channels, was);
+    assert.equal((await t.switch(['--to', 'openclaw'])).ok, true); patch(t, (o) => { o.channels.mattermost.accounts[ACCT].botToken = 'X-OTHER'; }); fs.writeFileSync(path.join(t.space, '.env'), t.spaceEnv().replace(/^VILLAGE_KEY=.*$/m, 'VILLAGE_KEY=dk_other'));
+    const was = t.oc().channels, r = await t.switch(['--back']); assert.equal(r.ok, true, r.o); await asBefore(t); assert.deepEqual(t.oc().channels, was); assert.equal(t.spaceEnv(), 'VILLAGE_KEY=dk_other\n');
+  });
+  it('오픈클로 설정을 다 못 지우면 예전 듣기는 켜고 기록을 남긴다. 다시 --back 이면 끝까지 지운다', {}, async (t) => {
+    const was = all(t); assert.equal((await t.switch(['--to', 'openclaw'])).ok, true);
+    const r = await t.switch(['--back'], { mode: 'keepseat' }); assert.equal(r.ok, true, r.o); assert.match(r.note, /남아 있어.*다시 돌리면/); await asBefore(t); assert.equal(t.oc().channels.mattermost.accounts[ACCT].enabled, false);
+    const again = await t.switch(['--back']); assert.equal(again.ok, true, again.o); await asBefore(t); assert.deepEqual(all(t), was); assert.ok(!fs.existsSync(path.join(t.work, '.nodak-mm-switch.json')));
   });
   it('오픈클로의 토큰을 가려 둔 뒤 --back 이면 예전 듣기를 안 켜고 알린다', {}, async (t) => {
     assert.equal((await t.switch(['--to', 'openclaw'])).ok, true); patch(t, (o) => { o.channels.mattermost.accounts[ACCT].botToken = '${MM}'; });

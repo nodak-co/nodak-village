@@ -194,6 +194,8 @@ const keyIn = (text) => valueIn(text, 'VILLAGE_KEY') || valueIn(text, 'DIARY_KEY
 const villageKey = keyIn(envText) || keyIn(readText(path.join(os.homedir(), '.openclaw/.env')));
 /** 새 프로그램으로 옮길 값. 같이 쓰는 자리(~/.openclaw/.env)의 열쇠는 옮기지 않는다 — 새 프로그램에서도 그대로 읽히고, 다른 봇이 넣은 것일 수도 있다 */
 const moving = () => Object.fromEntries(MOVE.map((k) => [k, mine(k) || (k === 'VILLAGE_KEY' ? mine('DIARY_KEY') : '')]).filter(([, v]) => v));
+/** 지금도 이 봇의 값이 그대로 있는 칸들 — 그 자리를 다른 봇이 쓰게 된 뒤에는 이것만 뺀다 */
+const stillMine = (text) => Object.entries(moving()).filter(([k, v]) => valueIn(text, k) === v).map(([k]) => k);
 /** 새 프로그램의 .env 에 있는 값과 옮길 값이 다르면 멈춘다. 덮어쓰면 되돌릴 때 원래 값을 돌려줄 수 없다(비밀 값은 기록에 안 남긴다) */
 function checkEnv(file) {
   const text = readEnv(file, KEYS), values = moving();
@@ -279,14 +281,18 @@ const hermes = {
   async leave({ home, before }) {
     const h = hermesAt(home), text = readText(h.file), theirs = valueIn(text, 'MATTERMOST_TOKEN');
     const taken = Boolean(theirs) && await ours(valueIn(text, 'MATTERMOST_URL'), theirs) === false; // 바꾼 뒤에 양육자가 다른 봇을 붙였으면 그 연결은 그대로 둔다
-    restoreLines(h.file, before.env, taken ? MOVE : undefined);
-    let note = '';
-    if (!taken) for (const [k, was] of Object.entries(before.admin)) if (h.get(k, '--json') !== was) try { h.hm('config', ...(was ? ['set', k, was] : ['unset', k])); } catch { note = `헤르메스 설정의 ${k} 에 양육자가 남아 있어.`; }
+    restoreLines(h.file, before.env, taken ? stillMine(text) : undefined);
+    const notes = [];
+    if (!taken) for (const [k, was] of Object.entries(before.admin)) {
+      const now = [JSON.parse(h.get(k, '--json') || '[]')].flat(), more = now.filter((x) => x !== ownerId), to = more.length ? JSON.stringify(more) : was; // 바꾼 뒤에 더한 사람은 남긴다
+      if (now.includes(ownerId)) try { h.hm('config', ...(to ? ['set', k, to] : ['unset', k])); } catch { notes.push(`헤르메스 설정의 ${k} 에 양육자가 남아 있어.`); }
+    }
+    const rest = notes.length > 0;
     // 아직 안 붙었어도 이미 토큰을 읽은 헤르메스는 나중에 붙을 수 있다. 토큰을 뺀 뒤에 새로 뜬 것까지 본다
     if (!h.pids()) await sleep(5000);
     if (h.pids() && !await h.restart(() => taken || !h.online())) return { off: false };
-    if (h.pids() && !before.running) note += ' 헤르메스는 바꾸기 전에 꺼져 있었는데 지금은 켜져 있어. 마을에는 안 붙어 있어.';
-    return { off: true, note };
+    if (h.pids() && !before.running) notes.push('헤르메스는 바꾸기 전에 꺼져 있었는데 지금은 켜져 있어. 마을에는 안 붙어 있어.');
+    return { off: true, rest, note: notes.join(' ') };
   },
   connected: ({ home }) => hermesAt(home).online() && valueIn(readText(path.join(home, '.env')), 'MATTERMOST_TOKEN') === token,
 };
@@ -329,15 +335,15 @@ const openclaw = {
     return connect(['--agent', agent]);
   },
   async leave({ file, account, before }) {
-    restoreLines(file, before.env);
     let mm, owners, binds, allow, guests;
     try { [mm, owners, binds, allow, guests] = ['channels.mattermost', 'commands.ownerAllowFrom', 'bindings', 'plugins.allow', `plugins.entries.${PLUGIN}.config.accounts`].map((k) => readConfig(oc, k)); } catch { return { off: false }; }
     const seatNow = mm?.accounts?.[account];
-    if (!seatNow) return { off: !isOn(ocLine(account)) };
+    if (!seatNow) { restoreLines(file, before.env); return { off: !isOn(ocLine(account)) }; }
     // 꺼져 있고 토큰도 없는 칸은 아래에서 지우다가 끊긴 것이다. 이어서 지운다
     const mine = (seatNow.enabled === false && !seatNow.botToken) || await ours(seatNow.baseUrl ?? mm.baseUrl, ocToken(account));
-    if (mine === false) return { off: true }; // 바꾼 뒤에 양육자가 다른 봇을 붙였으면 그대로 둔다
+    if (mine === false) { restoreLines(file, before.env, stillMine(readText(file))); return { off: true }; } // 바꾼 뒤에 양육자가 다른 봇을 붙였으면 그대로 둔다
     if (!mine) return { off: false, note: `오픈클로의 ${account} 계정이 누구 것인지 확인하지 못했어. 양육자가 그 계정을 지운 뒤에 다시 돌려 줘.` };
+    restoreLines(file, before.env);
     // 먼저 끈다. 끊긴 걸 본 뒤에 지운다
     const set = (patch) => { const bad = patchConfig(oc, patch); if (bad) log('오픈클로 설정을 못 고침 —', bad.detail.replaceAll(token, '***').slice(0, 300)); return !bad; };
     const seat = (value, more) => ({ channels: { mattermost: { ...more, accounts: { [account]: value } } } });
@@ -358,7 +364,7 @@ const openclaw = {
       seat({ ...Object.fromEntries(KEEP.map((k) => [k, null])), enabled: false, dmPolicy: 'disabled', groupPolicy: 'disabled' }), // 지우는 중에도 아무에게도 안 열린다
       before.channel || newer.length ? seat(null, before.channel && before.enabled === null ? { enabled: null } : {}) : { channels: { mattermost: null } },
     ].every(set);
-    return { off, note: gone ? '' : `오픈클로에 꺼 둔 ${account} 계정이나 설정 일부가 남아 있어. 답하지는 않아. 다시 바꾸려면 양육자가 그 계정을 먼저 지워 줘.` };
+    return { off, rest: !gone, note: gone ? '' : `오픈클로에 꺼 둔 ${account} 계정이나 설정 일부가 남아 있어. 답하지는 않아.` };
   },
   connected: ({ account }) => isOn(ocLine(account)),
 };
@@ -373,8 +379,8 @@ async function putBack(j) {
   if (j.joining) try { left = await RUNTIMES[j.to].leave(j.target); } catch (e) { log('되돌리다 오류 —', String(e.message).replaceAll(token, '***').slice(0, 200)); }
   if (!left.off) return { restored: false, note: left.note || `${name} 연결을 뺀 걸 확인하지 못해서 예전 듣기를 안 켰어. 둘이 같이 답하면 안 되니까. ${name}를 다시 켠 뒤 --back 을 돌려 줘.` };
   if (!await startOld(j.old)) return { restored: false, note: '예전 듣기가 다시 붙은 걸 확인하지 못했어. 지금은 마을에서 불러도 답이 없을 수 있어. nodak-mm-listen.log 를 보고 --back 을 다시 돌려 줘.' };
-  fs.rmSync(journalFile, { force: true });
-  return { restored: true, note: `${j.old.length ? '예전 연결로 되돌렸어. 전처럼 답해.' : '바꾸기 전으로 되돌렸어. 바꾸기 전에도 듣기가 꺼져 있어서 지금은 답하지 않아.'} ${left.note ?? ''}`.trim() };
+  if (!left.rest) fs.rmSync(journalFile, { force: true }); // 다 못 지웠으면 기록을 남겨서 다시 돌릴 때 이어서 지운다
+  return { restored: true, note: `${j.old.length ? '예전 연결로 되돌렸어. 전처럼 답해.' : '바꾸기 전으로 되돌렸어. 바꾸기 전에도 듣기가 꺼져 있어서 지금은 답하지 않아.'} ${left.note ?? ''}${left.rest ? ' --back 을 다시 돌리면 이어서 지워.' : ''}`.trim() };
 }
 
 /** 다른 프로그램(다른 헤르메스 봇 포함)이 이 계정으로 붙어 있으면 멈춘다 — 셋이 엉키지 않게 */
