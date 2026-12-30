@@ -13,6 +13,7 @@ import net from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { lockFor, othersIn, firstDoor, installGuest, guestPlugins, guestReady, MAYBE_OPEN, RECHECK, patchConfig, readVillage, tooOld, twins, twinError } from './guest-guard.mjs';
 import { accountKey, makeWhois } from './openclaw-guest/index.mjs';
+import { oddKeys } from './env-file.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -84,20 +85,22 @@ function syncHandle() {
 if (args.hermes) {
   const hpath = args.hermes !== true ? String(args.hermes) : path.join(process.env.HERMES_HOME || path.join(os.homedir(), '.hermes'), '.env');
   if (!fs.existsSync(path.dirname(hpath))) finish({ ok: false, error: `${path.dirname(hpath)}가 없어. 헤르메스가 깔린 곳이 맞는지 확인` });
+  let text = fs.existsSync(hpath) ? fs.readFileSync(hpath, 'utf8') : '';
+  const odd = oddKeys(text, 'MATTERMOST_\\w+|GATEWAY_ALLOW\\w+');
+  if (odd.length) finish({ ok: false, error: `${hpath} 의 ${odd.join(', ')} 줄을 확실하게 읽을 수 없어서 아무것도 안 바꿨어 (export, 줄 끝 메모, 두 번 적힘, 띄어쓰기 같은 것). 양육자에게 보여 주고 「이름=값」 한 줄씩만 남긴 뒤 다시 해 줘.` });
   const backup = fs.existsSync(hpath) ? `${hpath}.bak-nodak-mm-${Date.now()}` : null;
   if (backup) fs.copyFileSync(hpath, backup);
-  let text = fs.existsSync(hpath) ? fs.readFileSync(hpath, 'utf8') : '';
-  const put = (k, v) => { const re = new RegExp(`^${k}=.*$`, 'm'); const line = `${k}=${v}`; text = re.test(text) ? text.replace(re, line) : (text && !text.endsWith('\n') ? text + '\n' : text) + line + '\n'; };
+  const put = (k, v) => { const re = new RegExp(`^${k}=.*$`, 'm'); const line = `${k}=${v}`; text = re.test(text) ? text.replace(re, () => line) : (text && !text.endsWith('\n') ? text + '\n' : text) + line + '\n'; };
+  const val = (k) => ((text.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1] || '').trim().replace(/^(["'])(.*)\1$/, '$2');
   put('MATTERMOST_URL', url);
   put('MATTERMOST_TOKEN', token);
   put('MATTERMOST_REPLY_MODE', 'thread');          // 답은 스레드로
   put('MATTERMOST_REQUIRE_MENTION', 'true');       // @멘션으로만 깬다
   if (ownerId) {                                   // DM·명령은 양육자만 (기존 값에 더한다)
-    const prev = (text.match(/^MATTERMOST_ALLOWED_USERS=(.*)$/m) || [])[1] || '';
-    put('MATTERMOST_ALLOWED_USERS', [...new Set([...prev.split(',').map((x) => x.trim()).filter(Boolean), ownerId])].join(','));
+    put('MATTERMOST_ALLOWED_USERS', [...new Set([...val('MATTERMOST_ALLOWED_USERS').split(',').map((x) => x.trim()).filter(Boolean), ownerId])].join(','));
   }
   // 홈채널 — 없으면 헤르메스가 「홈채널 설정 안 됨」이라 해서, 기본은 양육자 DM으로 (이미 있으면 안 건드린다, 닿 12/21)
-  let homeChannel = (text.match(/^MATTERMOST_HOME_CHANNEL=(.+)$/m) || [])[1]?.trim() || null;
+  let homeChannel = val('MATTERMOST_HOME_CHANNEL') || null;
   if (!homeChannel && ownerId) {
     try {
       const h = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
@@ -111,7 +114,6 @@ if (args.hermes) {
   // 도구 가드(nodak-hermes admin_guard)는 관리자 명단이 없는 메신저를 모두 막는다 → 양육자를 매터모스트 명단에 넣는다. 못 넣으면 .env 를 쓰기 전에 멈춘다
   const hc = (...a) => execFileSync('hermes', ['config', ...a], { encoding: 'utf8', timeout: 30000, env: { ...process.env, HERMES_HOME: path.dirname(hpath) }, stdio: ['ignore', 'pipe', 'ignore'] });
   const read = (k) => { try { return hc('get', k); } catch { return ''; } };
-  const val = (k) => ((text.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1] || '').trim().replace(/^["']|["']$/g, '');
   const yes = (k) => /^(1|true|yes|on)$/i.test(val(k));
   if (ownerId) for (const k of ['mattermost.allow_admin_from', 'mattermost.group_allow_admin_from']) {
     const ids = read(k).match(/\b[a-z0-9]{26}\b/g) || [];

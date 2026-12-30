@@ -14,6 +14,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { PLUGIN, lockFor, nameIn, patchConfig, readConfig } from './guest-guard.mjs';
 import { accountKey, makeWhois } from './openclaw-guest/index.mjs';
+import { oddKeys } from './env-file.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -30,11 +31,19 @@ const stop = (error) => finish({ ok: false, changed: false, error: `${error} 아
 const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 const readText = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return ''; throw e; } };
 const valueIn = (text, k) => (text.match(new RegExp(`^[ \\t]*${k}[ \\t]*=(.*)$`, 'm')) || [])[1]?.trim().replace(/^(["'])(.*)\1$/, '$2') || '';
-/** .env 의 몇 줄만 바꾼다. 값이 빈 줄은 뺀다 */
+/** .env 를 읽는다. names 칸이 프로그램마다 다르게 읽힐 수 있게 적혀 있으면 바꾸기 전에 멈춘다 */
+function readEnv(file, names) {
+  const text = readText(file), odd = oddKeys(text, names);
+  if (odd.length) stop(`${file} 의 ${odd.join(', ')} 줄을 확실하게 읽을 수 없어 (export, 줄 끝 메모, 두 번 적힘, 띄어쓰기 같은 것). 양육자에게 보여 주고 「이름=값」 한 줄씩만 남긴 뒤 다시 해 줘.`);
+  return text;
+}
+const KEYS = 'NODAK_\\w+|VILLAGE_KEY|DIARY_KEY';
+/** .env 의 몇 줄만 바꾼다. 값이 빈 줄은 빼고, 이미 같은 값인 줄은 그대로 둔다 */
 function putLines(file, values) {
   let text = readText(file);
   for (const [k, v] of Object.entries(values)) {
     const re = new RegExp(`^[ \\t]*${k}[ \\t]*=.*$`, 'm');
+    if (v && valueIn(text, k) === v) continue;
     if (!v) text = text.replace(new RegExp(`${re.source}\\n?`, 'gm'), '');
     else if (re.test(text)) text = text.replace(re, () => `${k}=${v}`);
     else text += `${text && !text.endsWith('\n') ? '\n' : ''}${k}=${v}\n`;
@@ -51,7 +60,7 @@ if (process.platform === 'win32') stop('윈도우에서는 아직 저절로 못 
 const to = args.to;
 if (!args.back && !NAMES[to]) stop('--to hermes 나 --to openclaw 를 넣어 줘.');
 const envPath = real(args.env && args.env !== true ? args.env : './.env'), dir = path.dirname(envPath);
-const envText = readText(envPath), mine = (k) => valueIn(envText, k);
+const envText = readEnv(envPath, KEYS), mine = (k) => valueIn(envText, k);
 token = mine('NODAK_MM_TOKEN');
 const url = mine('NODAK_MM_URL'), ownerId = mine('NODAK_MM_OWNER_ID'), username = mine('NODAK_MM_USERNAME');
 if (!url || !token) stop(`${envPath} 에 매터모스트 계정이 없어. 마을에 살던 봇의 폴더에서 돌려 줘.`);
@@ -163,17 +172,17 @@ async function startOld(old) {
 const whois = makeWhois();
 const MOVE = ['VILLAGE_KEY', 'NODAK_TALK_KEY', 'NODAK_MM_URL', 'NODAK_MM_USERNAME', 'NODAK_MM_PASSWORD', 'NODAK_MM_TOKEN', 'NODAK_MM_OWNER', 'NODAK_MM_OWNER_ID'];
 // 지금 이 봇이 쓰는 마을 열쇠: 봇 폴더에 없으면 setup 이 두는 자리(~/.openclaw/.env)의 것
-const villageKey = [envPath, path.join(os.homedir(), '.openclaw/.env')].flatMap((f) => ['VILLAGE_KEY', 'DIARY_KEY'].map((k) => valueIn(readText(f), k))).find(Boolean) ?? '';
+const keyIn = (text) => valueIn(text, 'VILLAGE_KEY') || valueIn(text, 'DIARY_KEY');
+const villageKey = keyIn(envText) || keyIn(readText(path.join(os.homedir(), '.openclaw/.env')));
 /** 새 프로그램으로 옮길 값. 같이 쓰는 자리(~/.openclaw/.env)의 열쇠는 옮기지 않는다 — 새 프로그램에서도 그대로 읽히고, 다른 봇이 넣은 것일 수도 있다 */
 const moving = () => Object.fromEntries(MOVE.map((k) => [k, mine(k) || (k === 'VILLAGE_KEY' ? mine('DIARY_KEY') : '')]).filter(([, v]) => v));
-/** 새 프로그램의 .env 에 다른 봇의 계정이나 열쇠가 있으면 멈춘다 */
-async function checkEnv(file, me) {
-  const text = readText(file), theirs = valueIn(text, 'NODAK_MM_TOKEN');
-  if (theirs && theirs !== token && await whois({ url: valueIn(text, 'NODAK_MM_URL') || url, token: theirs }) !== me) stop(`${file} 에 다른 봇의 매터모스트 계정이 있어.`);
-  const key = valueIn(text, 'VILLAGE_KEY') || valueIn(text, 'DIARY_KEY');
+/** 새 프로그램의 .env 에 있는 값과 옮길 값이 다르면 멈춘다. 덮어쓰면 되돌릴 때 원래 값을 돌려줄 수 없다(비밀 값은 기록에 안 남긴다) */
+function checkEnv(file) {
+  const text = readEnv(file, KEYS), values = moving();
+  const key = keyIn(text);
   if (key && key !== villageKey) stop(`${file} 에 다른 마을 열쇠가 있어. 다른 봇이 쓰는 자리일 수 있어.`);
-  const talk = valueIn(text, 'NODAK_TALK_KEY');
-  if (talk && mine('NODAK_TALK_KEY') && talk !== mine('NODAK_TALK_KEY')) stop(`${file} 에 다른 대화 열쇠가 있어. 다른 봇이 쓰는 자리일 수 있어.`);
+  const differ = Object.keys(values).filter((k) => valueIn(text, k) && valueIn(text, k) !== values[k]);
+  if (differ.length) stop(`${file} 에 이 봇의 것과 다른 값이 이미 있어: ${differ.join(', ')}. 다른 봇이 쓰는 자리일 수 있어.`);
 }
 const connect = (extra) => {
   const r = spawnSync(process.execPath, [path.join(HERE, 'connect.mjs'), '--env', envPath, '--switching', ...extra], { cwd: dir, encoding: 'utf8', env: childEnv, maxBuffer: 1 << 26 });
@@ -189,7 +198,7 @@ const hermesAt = (home) => {
   const file = path.join(home, '.env'), env = { ...childEnv, HERMES_HOME: home };
   const hm = (...a) => execFileSync('hermes', a, { encoding: 'utf8', timeout: 60000, env, stdio: ['ignore', 'pipe', 'pipe'] });
   /** 안 정한 칸은 빈 값. 헤르메스가 설정을 못 읽으면 던진다 */
-  const get = (k) => { try { return hm('config', 'get', k).trim(); } catch (e) { if (/not set/i.test(String(e.stderr))) return ''; throw e; } };
+  const get = (k, ...how) => { try { return hm('config', 'get', k, ...how).trim(); } catch (e) { if (/not set/i.test(String(e.stderr))) return ''; throw e; } };
   /** 돌고 있는 헤르메스가 적어 둔 상태들. 프로필은 기본 집의 헤르메스가 같이 돌리기도 한다 */
   const profile = path.basename(path.dirname(home)) === 'profiles' ? path.basename(home) : '';
   const states = () => [[home, 'mattermost'], ...(profile ? [[path.dirname(path.dirname(home)), `${profile}:mattermost`]] : [])].flatMap(([at, key]) => {
@@ -218,23 +227,27 @@ const profilesOf = (root) => { try { return fs.readdirSync(path.join(root, 'prof
 const has = (bin) => Boolean(quiet('which', [bin]).trim());
 
 const hermes = {
-  async plan(me) {
+  async plan() {
     if (!has('hermes')) stop('이 컴퓨터에 헤르메스가 없어. 먼저 헤르메스를 깔고 한 번 말을 걸어 답이 오는지 본 뒤 다시 해 줘.');
     const home = hermesHome(), h = hermesAt(home), profiles = profilesOf(home);
     if (!fs.existsSync(home)) stop(`${home} 가 없어. 헤르메스를 한 번 켜서 설정을 마친 뒤 다시 해 줘.`);
     if (!args.home && !process.env.HERMES_HOME && profiles.length) stop(`헤르메스 봇이 여럿이야. 어느 봇으로 바꿀지 양육자에게 묻고 --home 으로 알려 줘: ${[home, ...profiles].join(', ')}.`);
     try { h.get('mattermost.allow_bots'); } catch { stop('헤르메스 설정을 못 읽었어. 이 컴퓨터에서 hermes config get model 이 되는지 봐 줘.'); }
-    const text = readText(h.file), val = (k) => valueIn(text, k), theirs = val('MATTERMOST_TOKEN');
-    if (theirs ? theirs !== token && await whois({ url: val('MATTERMOST_URL') || url, token: theirs }) !== me : h.online()) stop('이 헤르메스는 이미 다른 봇으로 매터모스트에 붙어 있어.');
-    await checkEnv(h.file, me);
+    const text = readEnv(h.file, 'MATTERMOST_\\w+|GATEWAY_ALLOW\\w+'), val = (k) => valueIn(text, k), theirs = val('MATTERMOST_TOKEN');
+    if (theirs ? theirs !== token : h.online()) stop('이 헤르메스에는 이미 다른 매터모스트 계정이나 이 봇의 다른 토큰이 있어.');
+    checkEnv(h.file);
     // 헤르메스는 허용된 사람에게 도구와 기억을 모두 연다. 양육자 말고 들어올 길이 하나라도 있으면 안 붙인다
     const ids = (s) => s.split(',').map((x) => x.trim()).filter(Boolean), yes = (k) => /^(1|true|yes|on)$/i.test(val(k));
     let paired = [];
     for (const p of ['platforms/pairing', 'pairing']) { const t = readText(path.join(home, p, 'mattermost-approved.json')); if (t) paired.push(...Object.keys(JSON.parse(t))); }
     paired = paired.filter((x) => x !== ownerId);
-    const bots = /^(all|mentions)$/i.test(val('MATTERMOST_ALLOW_BOTS') || h.get('mattermost.allow_bots'));
+    // config.yaml 에서 매터모스트 칸이 놓일 수 있는 자리 모두. group_allowed_chats 에 적힌 채널은 헤르메스가 명단을 안 보고 모두 들인다
+    const blocks = ['mattermost', 'platforms.mattermost', 'gateway.mattermost', 'gateway.platforms.mattermost'].map((k) => JSON.parse(h.get(k, '--json') || '{}'));
+    blocks.push(JSON.parse(readText(path.join(home, 'gateway.json')) || '{}').platforms?.mattermost);
+    const written = (k) => blocks.flatMap((b) => [b?.[k], b?.extra?.[k]]).flat().filter((v) => v !== undefined && v !== null && String(v).trim() && String(v).trim() !== '[]');
+    const bots = [val('MATTERMOST_ALLOW_BOTS'), ...written('allow_bots')].some((v) => /^\s*(all|mentions)\s*$/i.test(v));
     const open = ids(val('MATTERMOST_ALLOWED_USERS')).some((x) => x !== ownerId) || ids(val('GATEWAY_ALLOWED_USERS')).some((x) => x === '*' || (/^[a-z0-9]{26}$/.test(x) && x !== ownerId))
-      || yes('MATTERMOST_ALLOW_ALL_USERS') || yes('GATEWAY_ALLOW_ALL_USERS') || bots || paired.length;
+      || yes('MATTERMOST_ALLOW_ALL_USERS') || yes('GATEWAY_ALLOW_ALL_USERS') || bots || written('group_allowed_chats').length || paired.length;
     if (open) stop('이 헤르메스는 양육자 말고 다른 사람이나 봇도 부를 수 있게 열려 있어. 그대로 붙이면 이웃이 도구와 기억을 쓸 수 있어. 양육자에게 보여 주고 양육자만 남긴 뒤 다시 해 줘.');
     return { home, before: { env: Object.fromEntries([...HERMES_KEYS, ...MOVE].map((k) => [k, k === 'VILLAGE_KEY' || /TOKEN|PASSWORD|TALK_KEY/.test(k) ? Boolean(val(k)) : val(k)])), admin: ADMIN.filter((k) => !h.get(k).includes(ownerId)) } };
   },
@@ -276,7 +289,10 @@ const openclaw = {
     if (!bot) stop(`오픈클로에 ${args.agent} 라는 봇이 없어: ${bots.map((b) => b.id).join(', ')}.`);
     if (!bot.workspace || !fs.existsSync(bot.workspace)) stop(`오픈클로 봇 ${bot.id} 의 작업 폴더를 못 찾았어. 오픈클로에서 한 번 말을 건 뒤 다시 해 줘.`);
     const file = path.join(real(bot.workspace), '.env');
-    await checkEnv(file, me);
+    checkEnv(file);
+    // 오픈클로는 ~/.openclaw/.env 를 모든 봇의 환경변수로 넣고, village-api.mjs 는 환경변수를 봇 폴더의 열쇠보다 먼저 읽는다
+    const shared = path.join(os.homedir(), '.openclaw/.env'), theirs = keyIn(readEnv(shared, 'VILLAGE_KEY|DIARY_KEY'));
+    if (theirs && keyIn(envText) && theirs !== keyIn(envText)) stop(`${shared} 에 이 봇의 것과 다른 마을 열쇠가 있어. 오픈클로로 바꾸면 이 봇이 다른 봇의 집으로 움직이게 돼.`);
     let mm, owners, binds, guests;
     try { mm = readConfig(oc, 'channels.mattermost'); binds = readConfig(oc, 'bindings') ?? []; owners = readConfig(oc, 'commands.ownerAllowFrom') ?? []; guests = readConfig(oc, `plugins.entries.${PLUGIN}.config.accounts`) ?? {}; } catch { stop('오픈클로 설정을 못 읽었어. openclaw config validate 로 확인해 줘.'); }
     const account = nameIn(mm?.accounts, `village-${bot.id}`);
@@ -344,8 +360,9 @@ async function elsewhere(target) {
     return who && who === me;
   };
   for (const home of homes) {
-    const text = readText(path.join(home, '.env')), t = valueIn(text, 'MATTERMOST_TOKEN');
-    if (home === target.home || !t) continue;
+    if (home === target.home) continue;
+    const text = readEnv(path.join(home, '.env'), 'MATTERMOST_(?:TOKEN|URL)'), t = valueIn(text, 'MATTERMOST_TOKEN');
+    if (!t) continue;
     const same = await ours(valueIn(text, 'MATTERMOST_URL'), t);
     if (same) stop(`이 봇은 지금 헤르메스(${home})로 붙어 있어. 먼저 거기서 빼야 해.`);
     if (same === undefined) stop(`헤르메스(${home})가 어느 봇으로 매터모스트에 붙어 있는지 확인하지 못했어.`);
@@ -354,7 +371,7 @@ async function elsewhere(target) {
   const text = readText(process.env.OPENCLAW_CONFIG_PATH || path.join(os.homedir(), '.openclaw/openclaw.json'));
   let mm; try { mm = JSON.parse(text || '{}').channels?.mattermost; } catch { if (/mattermost/i.test(text)) stop('오픈클로 설정을 못 읽어서, 이 봇이 오픈클로로도 붙어 있는지 확인하지 못했어.'); }
   if (!mm || mm.enabled === false) return;
-  const env = readText(path.join(os.homedir(), '.openclaw/.env')), { accounts = {}, ...top } = mm;
+  const env = readEnv(path.join(os.homedir(), '.openclaw/.env'), 'MATTERMOST_(?:BOT_TOKEN|URL)'), { accounts = {}, ...top } = mm;
   const base = { baseUrl: top.baseUrl ?? valueIn(env, 'MATTERMOST_URL'), botToken: top.botToken ?? valueIn(env, 'MATTERMOST_BOT_TOKEN') };
   for (const [name, a] of Object.entries({ ...(base.botToken && !accounts.default ? { default: {} } : {}), ...accounts })) {
     const t = a?.botToken ?? base.botToken;

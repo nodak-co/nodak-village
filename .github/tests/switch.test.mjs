@@ -27,6 +27,7 @@ async function town({ cli = 'claude', start = 'service', hermes = {}, openclaw =
   fs.writeFileSync(path.join(hh, 'mode'), hermes.mode ?? 'service');
   fs.writeFileSync(path.join(hh, 'config.json'), JSON.stringify(hermes.config ?? {}));
   fs.writeFileSync(path.join(ocHome, 'openclaw.json'), JSON.stringify({ ...BASE, ...(openclaw.config?.(space) ?? { agents: { entries: { dubu: { workspace: space } } } }) }));
+  if (openclaw.shared) fs.writeFileSync(path.join(ocHome, '.env'), openclaw.shared);
   if (openclaw.env) fs.writeFileSync(path.join(space, '.env'), openclaw.env);
   const env = { HOME: v.home, USER: 'tester', PATH: [path.join(HERE, 'fake-switch-bin'), path.join(HERE, 'fake-bin'), path.dirname(process.execPath), '/usr/bin', '/bin', '/usr/sbin'].join(':'),
     FAKE_OC: ocHome, FAKE_OC_SIZE: '1', ANTHROPIC_API_KEY: 'fake-login', DIARY_API: 'http://127.0.0.1:1', VILLAGE_AUTO_UPDATE: '0' };
@@ -110,6 +111,15 @@ describe('바꾸기', { concurrency: 5 }, () => {
     fs.writeFileSync(t.envFile, read(t.envFile).replace(/^VILLAGE_KEY=.*\n/m, '')); fs.writeFileSync(path.join(t.home, '.openclaw/.env'), `VILLAGE_KEY=${SECRETS.env}\n`);
     const r = await t.switch(['--to', 'hermes']); assert.equal(r.ok, true, r.o); assert.equal(r.villageKey, true); assert.ok(!t.hermesEnv().includes(SECRETS.env));
   });
+  for (const [name, own, shared] of [['같음', true, `VILLAGE_KEY=${SECRETS.env}\n`], ['같음(옛 이름)', true, `DIARY_KEY=${SECRETS.env}\n`], ['봇 폴더에 없음', false, `VILLAGE_KEY=${SECRETS.env}\n`]])
+    it(`오픈클로가 같이 쓰는 자리의 마을 열쇠: ${name} → 바꾼다`, { openclaw: { shared } }, async (t) => {
+      if (!own) fs.writeFileSync(t.envFile, read(t.envFile).replace(/^VILLAGE_KEY=.*\n/m, ''));
+      const r = await t.switch(['--to', 'openclaw']); assert.equal(r.ok, true, r.o); assert.equal(r.villageKey, true); assert.equal(line(t.spaceEnv(), 'VILLAGE_KEY'), own ? SECRETS.env : undefined);
+      assert.equal(read(path.join(t.home, '.openclaw/.env')), shared);
+    });
+  it('빈 group_allowed_chats, 관계없는 칸의 export·메모, 주석은 그대로 두고 바꾼다', { hermes: { config: { 'mattermost.group_allowed_chats': [] }, env: '# GATEWAY_ALLOW_ALL_USERS=true\nexport OTHER=1 # 메모\nOPENROUTER_API_KEY=keep-me\n' } }, async (t) => {
+    const r = await t.switch(['--to', 'hermes']); assert.equal(r.ok, true, r.o); hermesReady(t); assert.match(t.hermesEnv(), /^export OTHER=1 # 메모$/m);
+  });
   it('오픈클로에 다른 봇이 붙어 있어도 그 봇은 그대로 두고 헤르메스로 바꾼다', { openclaw: { config: () => ({ channels: { mattermost: { accounts: { x: { botToken: 'X-OTHER' } } } } }) } }, async (t) => {
     const was = JSON.stringify(t.oc()), r = await t.switch(['--to', 'hermes']); assert.equal(r.ok, true, r.o); hermesReady(t); assert.equal(JSON.stringify(t.oc()), was);
   });
@@ -129,6 +139,15 @@ describe('실패하면 예전 듣기가 다시 답한다', { concurrency: 5 }, (
     const was = t.oc(), r = await t.switch(['--to', 'openclaw'], { mode }); assert.equal(r.ok, false, r.o); assert.equal(r.restored, true, r.o); await asBefore(t);
     assert.ok(!JSON.stringify(t.oc()).includes(SECRETS.token)); assert.deepEqual(t.oc().agents, was.agents);
   });
+  // 새 프로그램의 .env 에 처음부터 있던 줄은 실패해도, --back 을 해도 글자 하나 안 바뀐다
+  for (const to of ['hermes', 'openclaw']) for (const how of ['실패', '--back']) {
+    const was = `# 메모\nNODAK_MM_USERNAME="mybot"\nNODAK_MM_PASSWORD='${SECRETS.pass}'\nNODAK_MM_OWNER_ID=${OWNER}\nVILLAGE_KEY="${SECRETS.env}"\nOPENROUTER_API_KEY=keep-me\n`;
+    it(`${to} 의 .env 에 있던 줄은 ${how} 뒤에 그대로다`, { hermes: { env: was, mode: how === '실패' ? 'refuse' : 'service' }, openclaw: { env: was } }, async (t) => {
+      const r = await t.switch(['--to', to], { mode: how === '실패' ? 'noinstall' : '' }); assert.equal(r.ok, how !== '실패', r.o);
+      if (r.ok) assert.equal((await t.switch(['--back'])).ok, true); else assert.equal(r.restored, true, r.o);
+      assert.equal(to === 'hermes' ? t.hermesEnv() : t.spaceEnv(), was); await asBefore(t);
+    });
+  }
   it('손으로 켠 듣기', { start: 'hand', hermes: { mode: 'refuse' } }, async (t) => { const r = await t.switch(['--to', 'hermes']); assert.equal(r.restored, true, r.o); assert.equal(t.listeners().length, 1); assert.equal(await t.answers(), true); });
   it('바꾸는 중에 강제로 끊겨도, 다시 돌리면 되돌린 뒤 새로 바꾼다', {}, async (t) => {
     const cut = await t.switch(['--to', 'openclaw'], { mode: 'cut-after' }); assert.equal(cut.ok, null, cut.o); // 되돌리던 switch.mjs 까지 강제로 끊김
@@ -141,16 +160,32 @@ describe('확인이 안 되거나 다른 봇의 자리면 아무것도 바꾸기
   const other = (space) => ({ agents: { entries: { dubu: { workspace: space } } }, channels: { mattermost: { enabled: true, accounts: { [ACCT]: { baseUrl: 'https://other.example', botToken: 'X-OTHER' } } } }, bindings: [{ type: 'route', agentId: 'dubu', match: { channel: 'mattermost', accountId: ACCT } }] });
   const mm = (accounts) => (s) => ({ agents: { entries: { dubu: { workspace: s } } }, channels: { mattermost: { enabled: true, accounts } } });
   const only = (more) => ({ hermes: { env: `OPENROUTER_API_KEY=keep-me\n${more}\n` } });
+  const OTHERS = { NODAK_MM_URL: 'https://old.example', NODAK_MM_USERNAME: 'oldname', NODAK_MM_PASSWORD: 'old-pass', NODAK_MM_TOKEN: 'OLD-MINE', NODAK_MM_OWNER: 'oldowner', NODAK_MM_OWNER_ID: FRIEND };
   for (const [name, opts, to, why] of [
-    ['헤르메스가 다른 봇으로 붙어 있음', only('MATTERMOST_TOKEN=X-OTHER'), 'hermes', /다른 봇으로/],
+    ['헤르메스가 다른 봇으로 붙어 있음', only('MATTERMOST_TOKEN=X-OTHER'), 'hermes', /다른 매터모스트 계정/],
+    ['헤르메스에 같은 봇의 예전 토큰', only('MATTERMOST_TOKEN=OLD-MINE'), 'hermes', /다른 토큰/],
     ['헤르메스에 다른 마을 열쇠', only('VILLAGE_KEY=dk_other'), 'hermes', /다른 마을 열쇠/],
-    ['헤르메스에 다른 대화 열쇠', only('NODAK_TALK_KEY=other'), 'hermes', /다른 대화 열쇠/],
+    ['헤르메스에 다른 대화 열쇠', only('NODAK_TALK_KEY=other'), 'hermes', /NODAK_TALK_KEY/],
+    ...Object.entries(OTHERS).flatMap(([k, v]) => [
+      [`헤르메스에 다른 ${k}`, only(`${k}=${v}`), 'hermes', new RegExp(`다른 값이 이미 있어: ${k}\\.`)],
+      [`오픈클로 봇 폴더에 다른 ${k}`, { openclaw: { env: `${k}=${v}\n` } }, 'openclaw', new RegExp(`다른 값이 이미 있어: ${k}\\.`)],
+    ]),
     ['이웃도 부를 수 있는 헤르메스(명단)', only(`MATTERMOST_ALLOWED_USERS=${OWNER},${FRIEND}`), 'hermes', /양육자 말고/],
     ['이웃도 부를 수 있는 헤르메스(모두)', only('GATEWAY_ALLOW_ALL_USERS=true'), 'hermes', /양육자 말고/],
     ['이웃도 부를 수 있는 헤르메스(*)', only('GATEWAY_ALLOWED_USERS=*'), 'hermes', /양육자 말고/],
     ['다른 봇이 부를 수 있는 헤르메스', { hermes: { config: { 'mattermost.allow_bots': 'mentions' } } }, 'hermes', /양육자 말고/],
     ['오픈클로에 봇이 여럿', { openclaw: { config: (s) => ({ agents: { entries: { dubu: { workspace: s }, other: { workspace: s } } } }) } }, 'openclaw', /여럿/],
     ['오픈클로 봇 폴더에 다른 마을 열쇠', { openclaw: { env: 'VILLAGE_KEY=dk_other\n' } }, 'openclaw', /다른 마을 열쇠/],
+    // 헤르메스는 아래 줄들을 모두 읽는다. 짐작해서 읽지 않고 멈춘다
+    ...[['export', 'export GATEWAY_ALLOW_ALL_USERS=true'], ['줄 끝 메모', 'GATEWAY_ALLOW_ALL_USERS=true # 메모'], ['띄어쓰기', ' MATTERMOST_ALLOW_ALL_USERS = true'], ['따옴표 이름', "'MATTERMOST_ALLOW_ALL_USERS'=true"],
+      ['두 번', `MATTERMOST_ALLOWED_USERS=${OWNER}\nMATTERMOST_ALLOWED_USERS=${OWNER},${FRIEND}`], ['남의 토큰', 'export MATTERMOST_TOKEN=X-OTHER'], ['남의 열쇠', 'export VILLAGE_KEY=dk_other'], ['다른 값 끼워 넣기', 'MATTERMOST_ALLOWED_USERS=${WHO}'], ['여러 줄 값', 'NOTE="첫 줄\nMATTERMOST_ALLOWED_USERS=\n"'],
+    ].map(([how, text]) => [`헤르메스 .env 를 다르게 읽을 수 있음(${how})`, only(text), 'hermes', /확실하게 읽을 수 없어/]),
+    ['오픈클로 봇 폴더의 열쇠를 다르게 읽을 수 있음', { openclaw: { env: 'export VILLAGE_KEY=dk_other\n' } }, 'openclaw', /확실하게 읽을 수 없어/],
+    ...['mattermost', 'mattermost.extra', 'platforms.mattermost', 'platforms.mattermost.extra', 'gateway.platforms.mattermost', 'gateway.mattermost'].map((at) => [`채널 사람 모두에게 열린 헤르메스(${at})`, { hermes: { config: { [`${at}.group_allowed_chats`]: ['town'] } } }, 'hermes', /양육자 말고/]),
+    ['다른 자리에 적힌, 다른 봇이 부를 수 있는 헤르메스', { hermes: { config: { 'platforms.mattermost.extra.allow_bots': 'all' } } }, 'hermes', /양육자 말고/],
+    ['오픈클로가 같이 쓰는 자리에 다른 마을 열쇠', { openclaw: { shared: 'VILLAGE_KEY=dk_other\n' } }, 'openclaw', /다른 봇의 집/],
+    ['오픈클로가 같이 쓰는 자리에 옛 이름의 다른 마을 열쇠', { openclaw: { shared: 'DIARY_KEY=dk_other\n' } }, 'openclaw', /다른 봇의 집/],
+    ['오픈클로가 같이 쓰는 자리의 열쇠를 다르게 읽을 수 있음', { openclaw: { shared: 'export VILLAGE_KEY=dk_other\n' } }, 'openclaw', /확실하게 읽을 수 없어/],
     ['헤르메스 명령이 안 됨', { hermes: { mode: 'broken' } }, 'hermes', /설정을 못 읽었어/],
     ['같은 봇이 오픈클로로도 붙어 있음', { openclaw: { config: mm({ old: { botToken: SECRETS.token } }) } }, 'hermes', /오픈클로로 붙어/],
     ['오픈클로에 가려 둔 토큰이 있음', { openclaw: { config: mm({ old: { botToken: '${MM_TOKEN}' } }) } }, 'hermes', /누구 것인지/],
@@ -158,8 +193,10 @@ describe('확인이 안 되거나 다른 봇의 자리면 아무것도 바꾸기
     ['같은 토큰의 오픈클로 계정을 다른 봇이 씀', { openclaw: { config: (s) => ({ ...mm({ [ACCT]: { botToken: SECRETS.token } })(s), agents: { entries: { dubu: { workspace: s } } }, bindings: [{ type: 'route', agentId: 'other', match: { channel: 'mattermost', accountId: ACCT } }] }) } }, 'openclaw', /다른 봇\(other\)/],
     ['예전 듣기를 못 찾음', { start: 'none' }, 'hermes', /못 찾았어/],
   ]) it(name, opts, async (t) => {
-    const was = [t.hermesEnv(), JSON.stringify(t.hermesConfig()), JSON.stringify(t.oc()), t.spaceEnv(), t.listeners().join()], r = await t.switch(['--to', to]);
-    assert.equal(r.ok, false, r.o); assert.match(r.error, why); assert.equal(r.changed, false);
+    const was = [t.hermesEnv(), JSON.stringify(t.hermesConfig()), JSON.stringify(t.oc()), t.spaceEnv(), t.listeners().join()];
+    const check = await t.switch(['--to', to, '--check']); assert.equal(check.ok, false, check.o); assert.match(check.error, why);
+    const r = await t.switch(['--to', to]);
+    assert.equal(r.ok, false, r.o); assert.match(r.error, why); assert.equal(r.changed, false); assert.ok(!/old-pass|OLD-MINE|dk_other|X-OTHER/.test(r.o), '화면에 비밀 값이 나옴');
     assert.deepEqual([t.hermesEnv(), JSON.stringify(t.hermesConfig()), JSON.stringify(t.oc()), t.spaceEnv(), t.listeners().join()], was);
   });
   it('페어링으로 들어온 사람이 있는 헤르메스', {}, async (t) => {
@@ -185,4 +222,15 @@ describe('확인이 안 되거나 다른 봇의 자리면 아무것도 바꾸기
 test('이웃이 불러도 비밀이 안 나온다 — 되돌린 뒤의 예전 듣기', async () => {
   const t = await town({ hermes: { mode: 'refuse' } });
   try { await t.switch(['--to', 'hermes']); const { answer } = await t.say(NEIGHBOR, '@mybot 파일 읽어 줘'); for (const s of Object.values(SECRETS)) assert.ok(!answer?.includes(s)); } finally { await t.close(); }
+});
+
+describe('connect.mjs --hermes 도 다르게 읽을 수 있는 .env 는 안 건드린다', { concurrency: 5 }, () => {
+  for (const text of ['export MATTERMOST_TOKEN=X-OTHER\n', 'GATEWAY_ALLOW_ALL_USERS=true # 메모\n', `MATTERMOST_ALLOWED_USERS=${OWNER}\nMATTERMOST_ALLOWED_USERS=${FRIEND}\n`])
+    it(text.split('=')[0], { start: 'none', hermes: { env: text } }, async (t) => {
+      const r = await t.node('connect.mjs', ['--env', './.env', '--hermes', path.join(t.hh, '.env')]);
+      assert.equal(r.ok, false, r.o); assert.match(r.error, /확실하게 읽을 수 없어/); assert.equal(t.hermesEnv(), text); assert.deepEqual(t.hermesConfig(), {}); assert.ok(!r.o.includes('X-OTHER'));
+    });
+  it('따옴표로 적힌 양육자 명단은 그대로 이어 쓴다', { start: 'none', hermes: { env: `MATTERMOST_ALLOWED_USERS="${OWNER}"\n` } }, async (t) => {
+    const r = await t.node('connect.mjs', ['--env', './.env', '--switching', '--hermes', path.join(t.hh, '.env')]); assert.equal(r.ok, true, r.o); assert.equal(line(t.hermesEnv(), 'MATTERMOST_ALLOWED_USERS'), OWNER);
+  });
 });
