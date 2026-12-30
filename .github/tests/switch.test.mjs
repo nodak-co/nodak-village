@@ -37,7 +37,11 @@ async function town({ cli = 'claude', start = 'service', hermes = {}, openclaw =
     let o = ''; c.stdout.on('data', (d) => (o += d)); c.stderr.on('data', (d) => (o += d));
     c.on('close', () => { all += o; const last = o.trim().split('\n').at(-1); ok({ ...(last.startsWith('RESULT ') ? JSON.parse(last.slice(7)) : { ok: null }), o }); });
   });
-  const listeners = () => execFileSync('/bin/ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(`${v.lab}/`) && l.includes('listen.mjs')).map((l) => parseInt(l));
+  // 리눅스에서는 듣기가 띄운 자식이 제 명령으로 바뀌기 직전에 부모와 같은 명령줄로 보인다. 자식은 세지 않는다
+  const listeners = () => {
+    const rows = execFileSync('/bin/ps', ['-axww', '-o', 'pid=,ppid=,command='], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(`${v.lab}/`) && l.includes('listen.mjs')).map((l) => l.trim().split(/\s+/).slice(0, 2).map(Number));
+    return rows.filter(([, parent]) => !rows.some(([pid]) => pid === parent)).map(([pid]) => pid);
+  };
   const log = () => read(path.join(v.work, 'nodak-mm-listen.log'));
   const t = {
     ...v, posted: v.answers, hh, space, listeners, log, node,
