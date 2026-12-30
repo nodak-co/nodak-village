@@ -11,6 +11,8 @@ import { village, SECRETS, NEIGHBOR } from './fake-village.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), MM = path.join(HERE, '../../scripts/mm');
 const OWNER = 'keeper'.padEnd(26, '0'), FRIEND = 'friend'.padEnd(26, '0'), ACCT = 'village-dubu', GUEST = 'nodak-mm-guest';
 const MAC = process.platform === 'darwin', LABEL = 'kr.nodak.village-listen.mybot';
+/** 새로 깐 오픈클로의 짧은 설정 */
+const BASE = { gateway: { mode: 'local', auth: { mode: 'token', token: 'gw' } }, meta: { lastTouchedVersion: '2026.12.23', migrations: { modelPolicyAllowlist: true, skillWorkshopPlugin: true } }, models: { providers: { fake: { baseUrl: 'http://127.0.0.1:1/v1', api: 'openai-completions', models: [{ id: 'fake', name: 'fake' }] } } } };
 const wait = async (ok, what) => { for (let i = 0; i < 400; i++) { if (await ok()) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail(`기다려도 안 됨: ${what}`); };
 const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
 const line = (text, k) => (text.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1];
@@ -24,10 +26,10 @@ async function town({ cli = 'claude', start = 'service', hermes = {}, openclaw =
   fs.writeFileSync(path.join(hh, 'SOUL.md'), '있던 성격');
   fs.writeFileSync(path.join(hh, 'mode'), hermes.mode ?? 'service');
   fs.writeFileSync(path.join(hh, 'config.json'), JSON.stringify(hermes.config ?? {}));
-  fs.writeFileSync(path.join(ocHome, 'openclaw.json'), JSON.stringify(openclaw.config?.(space) ?? { agents: { entries: { dubu: { workspace: space } } } }));
+  fs.writeFileSync(path.join(ocHome, 'openclaw.json'), JSON.stringify({ ...BASE, ...(openclaw.config?.(space) ?? { agents: { entries: { dubu: { workspace: space } } } }) }));
   if (openclaw.env) fs.writeFileSync(path.join(space, '.env'), openclaw.env);
   const env = { HOME: v.home, USER: 'tester', PATH: [path.join(HERE, 'fake-switch-bin'), path.join(HERE, 'fake-bin'), path.dirname(process.execPath), '/usr/bin', '/bin', '/usr/sbin'].join(':'),
-    FAKE_OC: ocHome, ANTHROPIC_API_KEY: 'fake-login', DIARY_API: 'http://127.0.0.1:1', VILLAGE_AUTO_UPDATE: '0' };
+    FAKE_OC: ocHome, FAKE_OC_SIZE: '1', ANTHROPIC_API_KEY: 'fake-login', DIARY_API: 'http://127.0.0.1:1', VILLAGE_AUTO_UPDATE: '0' };
   let all = '';
   const node = (script, argv, more = {}) => new Promise((ok) => {
     const c = spawn(process.execPath, [path.join(MM, script), ...argv], { cwd: v.work, env: { ...env, ...more } });
@@ -95,7 +97,7 @@ describe('바꾸기', { concurrency: 5 }, () => {
       const back = await t.switch(['--back']);
       assert.equal(back.ok, true, back.o); await asBefore(t);
       assert.ok(!t.hermesEnv().includes(SECRETS.token)); assert.equal(line(t.hermesEnv(), 'OPENROUTER_API_KEY'), 'keep-me');
-      assert.ok(!JSON.stringify(t.oc()).includes(SECRETS.token)); assert.ok(!t.spaceEnv().includes(SECRETS.env));
+      assert.equal(t.oc().channels?.mattermost, undefined, back.o); assert.ok(!t.spaceEnv().includes(SECRETS.env));
     });
   it('손으로 켜 둔 듣기도 끄고, --back 이면 다시 켠다', { start: 'hand' }, async (t) => {
     const r = await t.switch(['--to', 'hermes']); assert.equal(r.ok, true, r.o); hermesReady(t);
@@ -103,6 +105,13 @@ describe('바꾸기', { concurrency: 5 }, () => {
   });
   it('등록 안 된 헤르메스(다시 켜기 명령이 그대로 헤르메스가 됨)와, 처음에 거절하는 헤르메스', { hermes: { mode: 'busy' } }, async (t) => {
     const r = await t.switch(['--to', 'hermes']); assert.equal(r.ok, true, r.o); hermesReady(t);
+  });
+  it('마을 열쇠가 같이 쓰는 자리에만 있으면 옮겨 적지 않고 그대로 쓴다', {}, async (t) => {
+    fs.writeFileSync(t.envFile, read(t.envFile).replace(/^VILLAGE_KEY=.*\n/m, '')); fs.writeFileSync(path.join(t.home, '.openclaw/.env'), `VILLAGE_KEY=${SECRETS.env}\n`);
+    const r = await t.switch(['--to', 'hermes']); assert.equal(r.ok, true, r.o); assert.equal(r.villageKey, true); assert.ok(!t.hermesEnv().includes(SECRETS.env));
+  });
+  it('오픈클로에 다른 봇이 붙어 있어도 그 봇은 그대로 두고 헤르메스로 바꾼다', { openclaw: { config: () => ({ channels: { mattermost: { accounts: { x: { botToken: 'X-OTHER' } } } } }) } }, async (t) => {
+    const was = JSON.stringify(t.oc()), r = await t.switch(['--to', 'hermes']); assert.equal(r.ok, true, r.o); hermesReady(t); assert.equal(JSON.stringify(t.oc()), was);
   });
   it('--check 는 아무것도 안 바꾼다', {}, async (t) => {
     const was = [t.hermesEnv(), JSON.stringify(t.oc())], r = await t.switch(['--to', 'hermes', '--check']);
@@ -130,6 +139,7 @@ describe('실패하면 예전 듣기가 다시 답한다', { concurrency: 5 }, (
 
 describe('확인이 안 되거나 다른 봇의 자리면 아무것도 바꾸기 전에 멈춘다', { concurrency: 5 }, () => {
   const other = (space) => ({ agents: { entries: { dubu: { workspace: space } } }, channels: { mattermost: { enabled: true, accounts: { [ACCT]: { baseUrl: 'https://other.example', botToken: 'X-OTHER' } } } }, bindings: [{ type: 'route', agentId: 'dubu', match: { channel: 'mattermost', accountId: ACCT } }] });
+  const mm = (accounts) => (s) => ({ agents: { entries: { dubu: { workspace: s } } }, channels: { mattermost: { enabled: true, accounts } } });
   const only = (more) => ({ hermes: { env: `OPENROUTER_API_KEY=keep-me\n${more}\n` } });
   for (const [name, opts, to, why] of [
     ['헤르메스가 다른 봇으로 붙어 있음', only('MATTERMOST_TOKEN=X-OTHER'), 'hermes', /다른 봇으로/],
@@ -141,6 +151,11 @@ describe('확인이 안 되거나 다른 봇의 자리면 아무것도 바꾸기
     ['다른 봇이 부를 수 있는 헤르메스', { hermes: { config: { 'mattermost.allow_bots': 'mentions' } } }, 'hermes', /양육자 말고/],
     ['오픈클로에 봇이 여럿', { openclaw: { config: (s) => ({ agents: { entries: { dubu: { workspace: s }, other: { workspace: s } } } }) } }, 'openclaw', /여럿/],
     ['오픈클로 봇 폴더에 다른 마을 열쇠', { openclaw: { env: 'VILLAGE_KEY=dk_other\n' } }, 'openclaw', /다른 마을 열쇠/],
+    ['헤르메스 명령이 안 됨', { hermes: { mode: 'broken' } }, 'hermes', /설정을 못 읽었어/],
+    ['같은 봇이 오픈클로로도 붙어 있음', { openclaw: { config: mm({ old: { botToken: SECRETS.token } }) } }, 'hermes', /오픈클로로 붙어/],
+    ['오픈클로에 가려 둔 토큰이 있음', { openclaw: { config: mm({ old: { botToken: '${MM_TOKEN}' } }) } }, 'hermes', /누구 것인지/],
+    ['오픈클로에 바로 적은 가려 둔 토큰이 있음', { openclaw: { config: () => ({ channels: { mattermost: { botToken: { source: 'env', id: 'X' } } } }) } }, 'hermes', /누구 것인지/],
+    ['같은 토큰의 오픈클로 계정을 다른 봇이 씀', { openclaw: { config: (s) => ({ ...mm({ [ACCT]: { botToken: SECRETS.token } })(s), agents: { entries: { dubu: { workspace: s } } }, bindings: [{ type: 'route', agentId: 'other', match: { channel: 'mattermost', accountId: ACCT } }] }) } }, 'openclaw', /다른 봇\(other\)/],
     ['예전 듣기를 못 찾음', { start: 'none' }, 'hermes', /못 찾았어/],
   ]) it(name, opts, async (t) => {
     const was = [t.hermesEnv(), JSON.stringify(t.hermesConfig()), JSON.stringify(t.oc()), t.spaceEnv(), t.listeners().join()], r = await t.switch(['--to', to]);

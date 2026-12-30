@@ -15,7 +15,7 @@ const gateway = () => {
   fs.writeFileSync(at('gateway_state.json'), JSON.stringify({ pid: process.pid, platforms: token ? { mattermost: { state: mode === 'refuse' ? 'retrying' : 'connected', updated_at: new Date().toISOString(), writer_pid: process.pid } } : {} }));
   setInterval(() => { if (!fs.existsSync(home)) process.exit(); }, 500);
 };
-if (a === 'config' && b === 'get') { if (config[k] === undefined) no(`${k} is not set`); console.log(typeof config[k] === 'string' ? config[k] : JSON.stringify(config[k])); }
+if (a === 'config' && b === 'get') { if (mode === 'broken') no('bad interpreter'); if (config[k] === undefined) no(`Config key not set: ${k}`); console.log(typeof config[k] === 'string' ? config[k] : JSON.stringify(config[k])); }
 else if (a === 'config' && b === 'set') { if (mode === 'unset') no('cannot write'); config[k] = JSON.parse(v); put(); }
 else if (a === 'config' && b === 'unset') { delete config[k]; put(); }
 else if (a === 'gateway' && b === 'restart') {
