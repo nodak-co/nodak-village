@@ -199,6 +199,15 @@ describe('확인이 안 되거나 다른 봇의 자리면 아무것도 바꾸기
     assert.equal(r.ok, false, r.o); assert.match(r.error, why); assert.equal(r.changed, false); assert.ok(!/old-pass|OLD-MINE|dk_other|X-OTHER/.test(r.o), '화면에 비밀 값이 나옴');
     assert.deepEqual([t.hermesEnv(), JSON.stringify(t.hermesConfig()), JSON.stringify(t.oc()), t.spaceEnv(), t.listeners().join()], was);
   });
+  // connect.mjs·listen.mjs 는 따옴표까지 값으로 읽는다. 예전 듣기를 끈 뒤에 알면 새 연결도, 되돌리기도 안 된다
+  for (const to of ['hermes', 'openclaw']) for (const k of ['NODAK_MM_URL', 'NODAK_MM_TOKEN', 'NODAK_MM_OWNER_ID', 'NODAK_MM_USERNAME', 'NODAK_MM_OWNER'])
+    it(`이 봇의 .env 에 따옴표로 감싼 ${k} → ${to}`, {}, async (t) => {
+      const q = k === 'NODAK_MM_TOKEN' ? "'" : '"', text = read(t.envFile).replace(new RegExp(`^${k}=(.*)$`, 'm'), (_, v) => `${k}=${q}${v}${q}`);
+      fs.writeFileSync(t.envFile, text);
+      const was = [t.hermesEnv(), JSON.stringify(t.hermesConfig()), JSON.stringify(t.oc()), t.spaceEnv(), t.listeners().join()], r = await t.switch(['--to', to]);
+      assert.equal(r.ok, false, r.o); assert.equal(r.changed, false, r.o); assert.match(r.error, new RegExp(`${k}.*따옴표`));
+      assert.deepEqual([t.hermesEnv(), JSON.stringify(t.hermesConfig()), JSON.stringify(t.oc()), t.spaceEnv(), t.listeners().join()], was); assert.equal(read(t.envFile), text); await asBefore(t);
+    });
   it('페어링으로 들어온 사람이 있는 헤르메스', {}, async (t) => {
     fs.mkdirSync(path.join(t.hh, 'pairing')); fs.writeFileSync(path.join(t.hh, 'pairing/mattermost-approved.json'), JSON.stringify({ [FRIEND]: {} }));
     const r = await t.switch(['--to', 'hermes']); assert.match(r.error, /양육자 말고/); await asBefore(t);

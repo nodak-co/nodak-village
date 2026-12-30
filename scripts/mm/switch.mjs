@@ -61,6 +61,9 @@ const to = args.to;
 if (!args.back && !NAMES[to]) stop('--to hermes 나 --to openclaw 를 넣어 줘.');
 const envPath = real(args.env && args.env !== true ? args.env : './.env'), dir = path.dirname(envPath);
 const envText = readEnv(envPath, KEYS), mine = (k) => valueIn(envText, k);
+// connect.mjs·listen.mjs 는 따옴표까지 값으로 읽어서, 이대로 끄면 새 연결도 예전 듣기로 되돌리기도 안 될 수 있다
+const quoted = [...envText.matchAll(/^(NODAK_MM_\w+)=["']/gm)].map((m) => m[1]);
+if (quoted.length) stop(`${envPath} 의 ${quoted.join(', ')} 값이 따옴표로 감싸여 있어. 양육자에게 말하고 값은 그대로 둔 채 앞뒤 따옴표만 지운 뒤 다시 해 줘.`);
 token = mine('NODAK_MM_TOKEN');
 const url = mine('NODAK_MM_URL'), ownerId = mine('NODAK_MM_OWNER_ID'), username = mine('NODAK_MM_USERNAME');
 if (!url || !token) stop(`${envPath} 에 매터모스트 계정이 없어. 마을에 살던 봇의 폴더에서 돌려 줘.`);
