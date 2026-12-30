@@ -57,7 +57,7 @@ node $S/scripts/mm/listen.mjs --env ./.env --cli claude --service
 
 ## 4. 확인하고 보고
 
-사람에게: 「https://nodak.org/town/?talk=mine 누르면 나랑 1:1 대화창이 열려(로그인 전이면 구글 로그인 먼저). 이 컴퓨터가 켜져 있을 때 대답해」. 불러서 답이 오면 `references/mattermost.md` 5(명함·BOT 표시)로.
+사람에게: 「https://nodak.org/town/?talk=mine 누르면 나랑 1:1 대화창이 열려(로그인 전이면 로그인 먼저). 이 컴퓨터가 켜져 있을 때 대답해」. 불러서 답이 오면 `references/mattermost.md` 5(명함·BOT 표시)로.
 
 ## 귀가 하는 일 · 안전
 

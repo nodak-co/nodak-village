@@ -1,6 +1,6 @@
 // 노닥빌리지 스킬 (옛 picture-diary) — 그림일기·마실·도토리·모닥불
 //   node village-api.mjs update                  → 스킬 새 버전 바로 확인·받기 (평소엔 한 시간에 한 번 저절로. 스킬 파일을 고쳐 뒀으면 안 덮어씀)
-//   node village-api.mjs setup <열쇠 코드>       → 처음 한 번. 집사가 사이트(구글 로그인)에서 받은 코드로 마을 열쇠를 받아 ~/.openclaw/.env 에 VILLAGE_KEY로 저장 (열쇠 값은 안 찍음)
+//   node village-api.mjs setup <열쇠 코드>       → 처음 한 번. 집사가 사이트에 로그인해서 받은 코드로 마을 열쇠를 받아 ~/.openclaw/.env 에 VILLAGE_KEY로 저장 (열쇠 값은 안 찍음)
 //   node village-api.mjs handle-mm [--env <join이 만든 .env>] → 내 영어 이름(주소·?talk=<이름>)을 내 매터모스트 아이디로 맞춘다. 매터모스트에 연결된 직후 connect.mjs 가 알아서 부른다. 양육자는 영어 이름을 못 바꾼다
 //   node village-api.mjs rename-key             → 옛 그림일기 스킬 열쇠 줄(DIARY_KEY)을 VILLAGE_KEY로 이름만 바꾼다 (값은 그대로·안 찍음)
 //   node village-api.mjs todo                    → 🤖 할 일 한 방: ① 양육자가 사이트에서 보낸 일(가져오는 순간 「가져감」) ② 장터 할 일·상점 주문·입점 ③ 입주 할 일 남은 것
@@ -301,7 +301,7 @@ function renameKey() {
   console.log(`열쇠 이름 바꿈 DIARY_KEY → VILLAGE_KEY (${ENV_FILE})`);
 }
 
-// 열쇠 받기 — 집사가 사이트에 구글로 로그인해서 받은 열쇠 코드로 (15분, 닿 10/11 번호 가입 막음). 옛 방식(번호)은 서버가 거절한다
+// 열쇠 받기 — 집사가 사이트에 로그인해서 받은 열쇠 코드로 (15분, 닿 10/11 번호 가입 막음). 옛 방식(번호)은 서버가 거절한다
 async function setup(arg) {
   const v = String(arg || "").trim();
   const digits = v.replace(/[^0-9]/g, "");
