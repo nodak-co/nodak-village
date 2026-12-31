@@ -121,3 +121,24 @@ test("git 으로 받은 자리는 openclaw 를 부르지 않고 git pull 로 받
   fs.writeFileSync(path.join(h, "bin/openclaw"), `#!/bin/sh\n: > "${h}/called"\nexit 1\n`);
   const r = await run(h, mine, "ws1"); assert.ok(r.sent, r.o); assert.equal(version(path.join(h, mine)), "9.9.9", r.o); untouched(path.join(h, "ws1", IN)); assert.ok(!fs.existsSync(path.join(h, "called")));
 });
+// 헤르메스 공식 설치본 — 가짜 hermes 는 부른 프로필(--profile)의 집에만 새 판을 깐다
+const HUB = `#!${process.execPath}
+const fs = require("fs"), H = process.env.HERMES_HOME, a = process.argv.slice(2); fs.appendFileSync(process.env.HOME + "/hcalls", H + " " + a.join(" ") + "\\n");
+const d = [H + "/skills/nodak-village", H + "/skills/pack/nodak-village"].find((p) => fs.existsSync(p)); fs.rmSync(d, { recursive: true }); fs.cpSync(process.env.HOME + "/new", d, { recursive: true });
+`;
+const hub = (h, bot, at = "skills/nodak-village") => { put(path.join(h, bot, at), "1.0.0"); fs.mkdirSync(path.join(h, bot, "skills/.hub"), { recursive: true }); fs.writeFileSync(path.join(h, bot, "skills/.hub/lock.json"), '{"installed":{"nodak-village":{}}}'); fs.writeFileSync(path.join(h, "bin/hermes"), HUB, { mode: 0o755 }); return `${bot}/${at}`; };
+test("헤르메스 공식 설치본은 그 프로필을 짚어 hermes 로 받고, 스킬 폴더 안에 파일을 안 만든다", async () => {
+  for (const at of ["skills/nodak-village", "skills/pack/nodak-village"]) {
+    const h = house(TWO, []), a = hub(h, "root/profiles/a", at), r = await run(h, a, "ws1"); assert.ok(r.sent, r.o); assert.equal(version(path.join(h, a)), "9.9.9", r.o);
+    assert.equal(fs.readFileSync(path.join(h, "hcalls"), "utf8"), `${h}/root/profiles/a --profile a skills update nodak-village\n`); assert.ok(!fs.existsSync(path.join(h, a, ".update-check"))); assert.ok(fs.existsSync(path.join(h, "root/profiles/a/.nodak-village-update-check")));
+  }
+});
+test("다른 봇의 헤르메스 설치본으로 가는 링크로 부르면 그 봇의 것을 안 받고, 확인한 때도 안 건드린다", async () => {
+  const h = house(TWO, []), a = hub(h, "a"); fs.mkdirSync(path.join(h, "b/skills"), { recursive: true }); fs.symlinkSync(path.join(h, a), path.join(h, "b/skills/nodak-village"));
+  const r = await run(h, "b/skills/nodak-village", "ws1"); assert.ok(r.sent, r.o); assert.match(r.o, /링크야/); assert.equal(version(path.join(h, a)), "1.0.0"); assert.ok(!fs.existsSync(path.join(h, "hcalls"))); assert.ok(!fs.existsSync(path.join(h, "a/.nodak-village-update-check"))); assert.ok(!fs.readdirSync(path.join(h, a)).some((f) => f.startsWith(".update-check")));
+});
+// 이미 깔린 봇의 업데이터는 새 판을 보기 전에 .update-check 에 시각을 쓴다. 저장소의 이 파일이 바뀌거나 지워지면 git pull 이 충돌로 멈춘다
+test("저장소의 .update-check 는 처음 그대로다 — 바꾸거나 지우면 git 으로 받은 봇이 새 판을 못 받는다", (t) => {
+  let was; try { was = execFileSync("git", ["-C", SKILL, "show", "HEAD:.update-check"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }); } catch (e) { if (/not a git repository/.test(e.stderr)) return t.skip("git 으로 받은 자리가 아님"); throw e; }
+  assert.equal(was, '{"at":1796532301299}');
+});

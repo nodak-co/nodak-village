@@ -81,9 +81,12 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
     fs.mkdirSync(path.join(lab, 'claude-sessions'));
     for (const [sid, text] of Object.entries(sessions.store)) fs.writeFileSync(path.join(lab, 'claude-sessions', sid), text);
   }
+  // 가짜 윈도우 셸(cmd.exe): /d /s /c "<명령>" 을 빈칸으로만 나눠 돌린다. 진짜처럼 빈 인자는 사라진다. 스킬에 .exe 를 담지 않으려고 시험할 때만 만든다
+  const winBin = path.join(lab, 'win-bin'); fs.mkdirSync(winBin);
+  fs.writeFileSync(path.join(winBin, 'cmd.exe'), '#!/bin/sh\nset -f; c=${4#\\"}; exec ${c%\\"}\n', { mode: 0o755 });
   const child = listen && spawn(process.execPath, [LISTEN, '--env', envFile, '--dir', work, ...cli], {
     cwd: work,
-    env: { HOME: home, USER: 'tester', PATH: `${path.join(HERE, 'fake-bin')}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
+    env: { HOME: home, USER: 'tester', PATH: `${winBin}:${path.join(HERE, 'fake-bin')}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
       NODAK_MM_TOKEN: SECRETS.token, NODAK_MM_PASSWORD: SECRETS.pass, VILLAGE_KEY: SECRETS.env,
       NODE_OPTIONS: `--import=${path.join(HERE, 'clock.mjs')}${windows ? ` --import=${path.join(HERE, 'windows.mjs')}` : ''}`, CLOCK_FILE: path.join(lab, 'clock'), ANTHROPIC_API_KEY: 'fake-login', ...env },
   });

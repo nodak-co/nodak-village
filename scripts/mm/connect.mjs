@@ -11,9 +11,9 @@ import path from 'node:path';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
+import { hermesEnv, profileArgs } from '../_hermes.mjs';
 import { lockFor, othersIn, firstDoor, installGuest, guestPlugins, guestReady, MAYBE_OPEN, RECHECK, patchConfig, readVillage, tooOld, twins, twinError } from './guest-guard.mjs';
 import { accountKey, makeWhois } from './openclaw-guest/index.mjs';
-import { oddKeys } from './env-file.mjs';
 import { makeGet, mattermostSettings } from './hermes-settings.mjs';
 
 const args = {};
@@ -82,27 +82,24 @@ function syncHandle() {
   }
 }
 
-// 헤르메스로 사는 봇 — 오픈클로 대신 ~/.hermes/.env에 마터모스트 줄을 넣고 끝(게이트웨이 재시작은 봇이 따로)
+// 헤르메스로 사는 봇 — 오픈클로 대신 헤르메스 설정에 마터모스트 값을 넣고 끝(게이트웨이 재시작은 봇이 따로)
 if (args.hermes) {
   const hpath = args.hermes !== true ? String(args.hermes) : path.join(process.env.HERMES_HOME || path.join(os.homedir(), '.hermes'), '.env');
   if (!fs.existsSync(path.dirname(hpath))) finish({ ok: false, error: `${path.dirname(hpath)}가 없어. 헤르메스가 깔린 곳이 맞는지 확인` });
-  let text = fs.existsSync(hpath) ? fs.readFileSync(hpath, 'utf8') : '';
-  const odd = oddKeys(text, 'MATTERMOST_\\w+|GATEWAY_ALLOW\\w+');
-  if (odd.length) finish({ ok: false, error: `${hpath} 의 ${odd.join(', ')} 줄을 확실하게 읽을 수 없어서 아무것도 안 바꿨어 (export, 줄 끝 메모, 두 번 적힘, 띄어쓰기 같은 것). 양육자에게 보여 주고 「이름=값」 한 줄씩만 남긴 뒤 다시 해 줘.` });
-  const hc = (...a) => execFileSync('hermes', a, { encoding: 'utf8', timeout: 30000, env: { ...process.env, HERMES_HOME: path.dirname(hpath) }, stdio: ['ignore', 'pipe', 'pipe'] });
-  let rooms; try { rooms = mattermostSettings(makeGet(hc), path.dirname(hpath))('group_allowed_chats'); } catch { finish({ ok: false, error: '헤르메스 설정을 못 읽어서 아무것도 안 바꿨어. 이 컴퓨터에서 hermes config get model 이 되는지 봐 줘.' }); }
+  // group_allowed_chats 에 적힌 채널은 헤르메스가 허용 명단을 안 보고 모두 들인다. 도구 가드와 상관없이 안 붙인다
+  const home = path.dirname(hpath), hc = (...a) => execFileSync('hermes', [...profileArgs(home), ...a], { encoding: 'utf8', timeout: 30000, env: { ...process.env, HERMES_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let rooms; try { rooms = mattermostSettings(makeGet(hc), home)('group_allowed_chats'); } catch { finish({ ok: false, error: '헤르메스 설정을 못 읽어서 아무것도 안 바꿨어. 이 컴퓨터에서 hermes config get model 이 되는지 봐 줘.' }); }
   if (rooms.length) finish({ ok: false, error: '이 헤르메스는 정해 둔 채널의 사람 모두가 부를 수 있게 열려 있어 (group_allowed_chats). 그대로 붙이면 이웃이 도구와 기억을 쓸 수 있어. 아무것도 안 바꿨어. 양육자에게 보여 주고 그 칸을 비운 뒤 다시 해 줘.' });
-  // 프로그램만 바꿀 때는 switch.mjs 가 원래 줄을 되돌린다. 그때 백업을 남기면 이 봇의 열쇠가 든 파일이 헤르메스에 남는다
-  const backup = !args.switching && fs.existsSync(hpath) ? `${hpath}.bak-nodak-mm-${Date.now()}` : null;
-  if (backup) fs.copyFileSync(hpath, backup);
-  const put = (k, v) => { const re = new RegExp(`^${k}=.*$`, 'm'); const line = `${k}=${v}`; text = re.test(text) ? text.replace(re, () => line) : (text && !text.endsWith('\n') ? text + '\n' : text) + line + '\n'; };
-  const val = (k) => ((text.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1] || '').trim().replace(/^(["'])(.*)\1$/, '$2');
-  put('MATTERMOST_URL', url);
-  put('MATTERMOST_TOKEN', token);
+  // 값은 헤르메스 명령으로 하나씩 읽고 쓴다. 파일을 통째로 베껴 두지 않는다(마을과 상관없는 열쇠까지 두 벌이 된다). 쓰기는 아래 검사를 다 지난 뒤 한 번에
+  const conf = hermesEnv(hpath), next = {};
+  const put = (k, v) => { next[k] = v; };
+  const or = (f) => { try { return f(); } catch (e) { finish({ ok: false, error: e.message }); } }; // 못 읽은 값을 빈 값으로 넘기지 않고 멈춘다
+  const val = (k) => String(next[k] ?? or(() => conf.get(k))).trim();
   put('MATTERMOST_REPLY_MODE', 'thread');          // 답은 스레드로
   put('MATTERMOST_REQUIRE_MENTION', 'true');       // @멘션으로만 깬다
   if (ownerId) {                                   // DM·명령은 양육자만 (기존 값에 더한다)
-    put('MATTERMOST_ALLOWED_USERS', [...new Set([...val('MATTERMOST_ALLOWED_USERS').split(',').map((x) => x.trim()).filter(Boolean), ownerId])].join(','));
+    const prev = val('MATTERMOST_ALLOWED_USERS');
+    put('MATTERMOST_ALLOWED_USERS', [...new Set([...prev.split(',').map((x) => x.trim()).filter(Boolean), ownerId])].join(','));
   }
   // 홈채널 — 없으면 헤르메스가 「홈채널 설정 안 됨」이라 해서, 기본은 양육자 DM으로 (이미 있으면 안 건드린다, 닿 12/21)
   let homeChannel = val('MATTERMOST_HOME_CHANNEL') || null;
@@ -112,31 +109,36 @@ if (args.hermes) {
       const me = await (await fetch(`${url}/api/v4/users/me`, { headers: h })).json();
       const r = await fetch(`${url}/api/v4/channels/direct`, { method: 'POST', headers: h, body: JSON.stringify([me.id, ownerId]) });
       const dm = r.ok ? await r.json() : null;
-      if (dm?.id) { put('MATTERMOST_HOME_CHANNEL', dm.id); put('MATTERMOST_HOME_CHANNEL_NAME', `${ownerName || '양육자'} DM`); homeChannel = dm.id; }
+      if (dm?.id) { put('MATTERMOST_HOME_CHANNEL_NAME', `${ownerName || '양육자'} DM`); put('MATTERMOST_HOME_CHANNEL', dm.id); homeChannel = dm.id; }
       else log('홈채널 DM 못 만듦', r.status);
     } catch (e) { log('홈채널 DM 못 만듦', e.message); }
   }
   // 도구 가드(nodak-hermes admin_guard)는 관리자 명단이 없는 메신저를 모두 막는다 → 양육자를 매터모스트 명단에 넣는다. 못 넣으면 .env 를 쓰기 전에 멈춘다
-  const read = (k) => { try { return hc('config', 'get', k); } catch { return ''; } };
-  const yes = (k) => /^(1|true|yes|on)$/i.test(val(k));
+  const read = (k) => { try { return conf.config(k); } catch { return ''; } }; // 가드 확인용 — 못 읽으면 꺼진 것으로 본다
+  const yes = (k) => [val(k), or(() => conf.live(k))].some((v) => /^(1|true|yes|on)$/i.test(v)); // 저장된 값과 환경변수까지 친 값, 하나라도 열려 있으면 열린 것
   if (ownerId) for (const k of ['mattermost.allow_admin_from', 'mattermost.group_allow_admin_from']) {
-    const ids = read(k).match(/\b[a-z0-9]{26}\b/g) || [];
+    const ids = or(() => conf.config(k)).match(/\b[a-z0-9]{26}\b/g) || [];
     if (ids.includes(ownerId)) continue;
-    if (ids.length) finish({ ok: false, error: `${k} 에 이미 다른 사람이 있어서 안 건드렸어. 양육자에게 보여 주고 직접 고친 뒤 다시 해 줘.`, backup });
-    try { hc('config', 'set', k, JSON.stringify([ownerId])); } catch {}
-    if (!read(k).includes(ownerId)) finish({ ok: false, error: `양육자를 ${k} 에 못 넣었어. hermes 명령이 되는지 확인하고 다시 해 줘.`, backup });
+    if (ids.length) finish({ ok: false, error: `${k} 에 이미 다른 사람이 있어서 안 건드렸어. 양육자에게 보여 주고 직접 고친 뒤 다시 해 줘.` });
+    conf.setConfig(k, JSON.stringify([ownerId]));
+    if (!read(k).includes(ownerId)) finish({ ok: false, error: `양육자를 ${k} 에 못 넣었어. hermes 명령이 되는지 확인하고 다시 해 줘.` });
   }
   // 양육자 말고 다른 사람도 부를 수 있게 열려 있으면, 도구 가드가 켜져 있을 때만 연결한다
-  const others = val('MATTERMOST_ALLOWED_USERS').split(',').map((x) => x.trim()).filter((x) => x && x !== ownerId);
+  // 헤르메스는 공통 명단(GATEWAY_ALLOWED_USERS)을 매터모스트 명단과 합쳐서 사용자 ID 로만 견준다. 텔레그램 번호처럼 매터모스트 ID(26자)가 될 수 없는 것은 마을에서 아무도 못 들어오게 하니 뺀다
+  const listed = (k) => [val(k), or(() => conf.live(k))].join(',').split(',').map((x) => x.trim()).filter((x) => x && x !== ownerId);
+  const others = [...listed('MATTERMOST_ALLOWED_USERS'), ...listed('GATEWAY_ALLOWED_USERS').filter((x) => x === '*' || /^[a-z0-9]{26}$/.test(x))];
   const open = others.length > 0 || yes('MATTERMOST_ALLOW_ALL_USERS') || yes('GATEWAY_ALLOW_ALL_USERS');
   const guard = /^\s*true\s*$/im.test(read('plugins.entries.nodak-hermes.features.admin_guard')) && /^\s*-\s+nodak-hermes\s*$/m.test(read('plugins.enabled'));
-  if (open && !guard) finish({ ok: false, error: '양육자 말고 다른 사람도 이 봇을 부를 수 있게 열려 있는데 도구 가드가 꺼져 있어. 가드를 켜거나 MATTERMOST_ALLOWED_USERS 를 양육자만 남기고 다시 해 줘.', backup });
-  fs.writeFileSync(hpath, text, { mode: 0o600 });
+  if (open && !guard) finish({ ok: false, error: '양육자 말고 다른 사람도 이 봇을 부를 수 있게 열려 있는데 도구 가드가 꺼져 있어. 가드를 켜거나 MATTERMOST_ALLOWED_USERS·GATEWAY_ALLOWED_USERS 를 양육자만 남기고 다시 해 줘.' });
+  put('MATTERMOST_URL', url);
+  put('MATTERMOST_TOKEN', token);
+  or(() => conf.setAll(next, 'MATTERMOST_TOKEN')); // 토큰은 맨 끝. 하나라도 실패하면 바꾸기 전으로
   log('헤르메스 설정 넣음', hpath);
-  if (args.switching) finish({ ok: true, runtime: 'hermes', guard, env: hpath, username, homeChannel, backup });
+  if (args.switching) finish({ ok: true, runtime: 'hermes', guard, env: hpath, username, homeChannel }); // 프로그램만 바꿀 때(switch.mjs)는 인사를 안 한다
+  await sleep(100); // 헤르메스 명령이 도는 몇 초 사이 서버가 닫은 연결을 노드가 알아채게 — 안 그러면 닫힌 연결로 인사를 보내다 죽는다
   const posted = await greet();
   const handle = syncHandle();
-  finish({ ok: true, runtime: 'hermes', handle, guard, env: hpath, username, owner: ownerName || null, greeted: posted, botFlagRequested: posted, homeChannel, backup, next: 'hermes gateway restart' });
+  finish({ ok: true, runtime: 'hermes', handle, guard, env: hpath, username, owner: ownerName || null, greeted: posted, botFlagRequested: posted, homeChannel, next: 'hermes gateway restart' });
 }
 
 // 0) 내 agentId → 계정 이름 village-<agentId>. --agent가 없으면 기본 에이전트
