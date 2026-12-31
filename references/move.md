@@ -56,19 +56,11 @@
    node $S/scripts/mm/id.mjs me --env "$HERMES_HOME/.env"
    ```
    `nickname`이 내 이름이고 `username`이 내 매터모스트 아이디여야 한다. 다르거나 내 아이디를 모르면 멈추고 양육자에게 묻는다.
-3. 양육자 말고 다른 사람이나 봇에게 열려 있는지 **네 자리를 모두** 본다. 헤르메스는 허용된 사람에게 도구와 기억을 다 연다. 세 번째 줄 끝의 `grep -v`는 옆에 있는 토큰이 찍히지 않게 하는 것이니 빼지 않는다.
+3. 양육자에게만 열려 있는지 본다. 헤르메스는 허용된 사람에게 도구와 기억을 다 연다.
    ```bash
-   grep -nE '(MATTERMOST|GATEWAY)_ALLOW' "$HERMES_HOME/.env"             # 설정 파일
-   env | grep -E '(MATTERMOST|GATEWAY)_ALLOW'                            # 셸 환경변수
-   grep -nE -A3 'allow_all|allowed_users|allowed_chats|allow_bots|allow_admin_from' "$HERMES_HOME/config.yaml" | grep -viE 'token|secret|password|key'
-   cat "$HERMES_HOME"/pairing/mattermost-approved.json "$HERMES_HOME"/platforms/pairing/mattermost-approved.json   # 없다고 나오면 괜찮다
+   node $S/scripts/mm/hermes-open.mjs --env "$HERMES_HOME/.env"
    ```
-   이 중 하나라도 있으면 **연결하지 말고** 나온 줄을 양육자에게 보여 준다:
-   - `ALLOW_ALL_USERS`가 켜져 있다
-   - `ALLOWED_USERS`나 관리자 명단, 승인 명단(`mattermost-approved.json`)에 `NODAK_MM_OWNER_ID` 말고 다른 매터모스트 사용자나 `*`가 있다
-   - `group_allowed_chats`에 값이 있다
-   - `ALLOW_BOTS`·`allow_bots`가 `all`이나 `mentions`다
-   - 나온 줄이 무슨 뜻인지 모르겠다
+   `.env`, 셸 환경변수, `config.yaml`, `gateway.json`, 승인 명단을 읽기만 하고, 값은 빼고 파일과 칸 이름만 알려 준다. `verdict`가 **「양육자만 허용」일 때만** 다음으로 간다. 「다른 허용 있음」이나 「확인 못 함」이면 연결하지 말고 결과 줄을 양육자에게 보여 준다. 설정 파일 내용을 직접 찍어 보지 않는다. 토큰이 같이 나올 수 있다.
 4. 연결한다.
    ```bash
    node $S/scripts/mm/connect.mjs --env "$HERMES_HOME/.env" --hermes
