@@ -15,6 +15,7 @@ test.after(() => { for (const h of homes) fs.rmSync(h, { recursive: true, force:
 // 가짜 hermes: config.json 의 칸을 --json 으로 준다. 없으면 진짜처럼 "not set"
 const FAKE = `#!/usr/bin/env node
 const fs=require("fs"),p=process.env.HERMES_HOME+"/fake.json";if(process.env.FAKE_BROKEN){console.error("bad yaml");process.exit(1)}
+if(process.argv[3]==="path"){console.log(process.env.FAKE_PATH||process.env.HERMES_HOME+"/config.yaml");process.exit(0)}
 const v=process.argv[4].split(".").reduce((o,k)=>o?.[k],JSON.parse(fs.readFileSync(p,"utf8")));
 if(v===undefined){console.error("Config key not set: "+process.argv[4]);process.exit(1)}if(process.env.FAKE_WARN)console.error("Your settings file (config.yaml) has a formatting error at line 2");console.log(JSON.stringify(v));`;
 function run({ env = "", config, gateway, approved, dir = "pairing", shell = {}, owner = ME, noHermes } = {}) {
@@ -37,6 +38,7 @@ for (const [what, o] of [
   ["아무 허용도 없음", {}],
   ["양육자만 적힘", { env: `MATTERMOST_ALLOWED_USERS=${ME}\nMATTERMOST_ALLOW_ALL_USERS=false\nMATTERMOST_ALLOWED_CHANNELS=abc\n`, config: mm({ allow_admin_from: [ME], group_allow_admin_from: ME, allow_bots: "none", group_allowed_chats: [], token: SECRET }), approved: { [ME]: {} } }],
   ["다른 메신저 사람의 ID", { env: "GATEWAY_ALLOWED_USERS=U0ABC,12345\n" }],
+  ["JSON 배열에 양육자만", { env: `MATTERMOST_ALLOWED_USERS=["${ME}"]\nGATEWAY_ALLOWED_USERS=["${ME}", "U0ABC", 12345]\n` }],
   ["토큰 줄 끝에 메모", { env: `OTHER_TOKEN=${SECRET} # MATTERMOST_ALLOW_ALL_USERS off\n` }],
 ]) test(`괜찮음: ${what}`, () => is(run(o), "양육자만 허용"));
 
@@ -46,6 +48,13 @@ for (const [what, o] of [
   [".env 다른 사람", { env: `MATTERMOST_ALLOWED_USERS=${ME},${OTHER}\n` }],
   [".env 게이트웨이 다른 사람", { env: `GATEWAY_ALLOWED_USERS=${OTHER}\n` }],
   [".env 게이트웨이 *", { env: "GATEWAY_ALLOWED_USERS=*\n" }],
+  [".env 공용 명단이 JSON 배열", { env: `GATEWAY_ALLOWED_USERS=["${OTHER}"]\n` }],
+  [".env 공용 명단이 JSON 배열 *", { env: 'GATEWAY_ALLOWED_USERS=["*"]\n' }],
+  [".env 매터모스트 명단이 JSON 배열", { env: `MATTERMOST_ALLOWED_USERS=["${ME}","${OTHER}"]\n` }],
+  ["셸의 JSON 배열", { shell: { GATEWAY_ALLOWED_USERS: `["${OTHER}"]` } }],
+  ["YAML 맨 위 전체 허용", { config: { allow_all_users: true } }],
+  ["YAML gateway 전체 허용", { config: { gateway: { allow_all_users: true } } }],
+  ["칸 이름에 든 채널 ID는 안 찍음", { config: mm({ groups: { [OTHER]: { allow_from: ["*"] } } }) }],
   [".env 봇 허용", { env: "MATTERMOST_ALLOW_BOTS=mentions\n" }],
   ["셸 환경변수", { shell: { GATEWAY_ALLOW_ALL_USERS: "yes" } }],
   ["관리자 명단의 네 번째 줄", { config: mm({ allow_admin_from: [ME, ME, ME, OTHER] }) }],
@@ -60,6 +69,12 @@ for (const [what, o] of [
 ]) test(`열림: ${what}`, () => { const r = run(o); is(r, "다른 허용 있음"); assert.ok(r.open.length); });
 
 for (const [what, o] of [
+  ["닫히지 않은 배열", { env: `GATEWAY_ALLOWED_USERS=["${OTHER}"\n` }],
+  ["배열 안의 배열", { env: `GATEWAY_ALLOWED_USERS=[["${OTHER}"]]\n` }],
+  ["모르는 구분 글자", { env: `GATEWAY_ALLOWED_USERS=U0ABC;${OTHER}\n` }],
+  ["켜짐인지 모르는 값", { env: "MATTERMOST_ALLOW_ALL_USERS=maybe\n" }],
+  ["다른 프로필의 설정을 봄", { config: mm({ allow_bots: "none" }), shell: { FAKE_PATH: "/tmp/other/config.yaml" } }],
+  ["다른 프로필을 봄 (config.yaml 없음)", { shell: { FAKE_PATH: "/tmp/other/config.yaml" } }],
   ["export 가 붙은 줄", { env: "export MATTERMOST_ALLOW_ALL_USERS=true\n" }],
   ["띄어쓰기", { env: "MATTERMOST_ALLOW_ALL_USERS = true\n" }],
   ["두 번 적힘", { env: "MATTERMOST_ALLOW_ALL_USERS=true\nMATTERMOST_ALLOW_ALL_USERS=false\n" }],
