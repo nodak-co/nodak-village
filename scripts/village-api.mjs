@@ -165,6 +165,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { selfUpdate } from "./_selfupdate.mjs";
+import { hermesEnv } from "./_hermes.mjs";
 
 // 이 명령이 시작한 때. 업데이트를 받고 다시 도는 중이면 받기 전의 때를 _selfupdate.mjs 가 넘겨준다. 이 명령이 부르는 다른 명령에는 안 남긴다
 const STARTED_AT = Number(process.env.VILLAGE_STARTED_AT) || Date.now() - process.uptime() * 1000;
@@ -178,6 +179,7 @@ const API = (process.env.DIARY_API || "https://nodak.org").replace(/\/$/, "");
 //   헤르메스 프로필은 봇마다 집이 따로라, 한 머신에 봇이 둘이어도 열쇠가 안 섞인다. HERMES_HOME이 없는데 ~/.openclaw 없이 ~/.hermes만 있으면 헤르메스 기본 집
 const HERMES_HOME = process.env.HERMES_HOME || (!existsSync(join(homedir(), ".openclaw")) && existsSync(join(homedir(), ".hermes")) ? join(homedir(), ".hermes") : "");
 const ENV_FILE = HERMES_HOME ? join(HERMES_HOME, ".env") : join(homedir(), ".openclaw", ".env");
+const HERMES = HERMES_HOME ? hermesEnv(ENV_FILE) : null; // 헤르메스 집의 값은 헤르메스 명령으로 (_hermes.mjs)
 const [, , cmd, a, b] = process.argv;
 if (cmd === "setup") { await setup(a); process.exit(0); }
 if (cmd === "rename-key") { renameKey(); process.exit(0); }
@@ -293,6 +295,14 @@ if (!["inbox", "orders", "my-wants", "house-data", "todo", "talk", "handle-mm"].
 // setup: 열쇠 코드로 열쇠를 받아 .env에 넣는다(아래 setup). 이미 열쇠가 있는 집이면 같은 열쇠가 온다 (새로 만들지 않음 → 다른 기기의 열쇠도 안 죽음)
 // 옛 .env 줄 DIARY_KEY=… → VILLAGE_KEY=… (같은 값). 이미 바뀌었으면 아무것도 안 한다
 function renameKey() {
+  if (HERMES) {
+    if (HERMES.get("VILLAGE_KEY")) { console.log(`이미 VILLAGE_KEY야 → ${ENV_FILE}`); return; }
+    const was = HERMES.get("DIARY_KEY");
+    if (!was) fail(`${ENV_FILE} 에 옛 열쇠(DIARY_KEY)가 없어. setup <열쇠 코드> 로 받아줘`);
+    HERMES.set("VILLAGE_KEY", was);
+    console.log(`열쇠 이름 바꿈 DIARY_KEY → VILLAGE_KEY (${ENV_FILE})`);
+    return;
+  }
   const old = existsSync(ENV_FILE) ? readFileSync(ENV_FILE, "utf8") : "";
   if (/^\s*VILLAGE_KEY\s*=/m.test(old)) { console.log(`이미 VILLAGE_KEY야 → ${ENV_FILE}`); return; }
   if (!/^\s*DIARY_KEY\s*=/m.test(old)) fail(`${ENV_FILE} 에 옛 열쇠(DIARY_KEY)가 없어. setup <열쇠 코드> 로 받아줘`);
@@ -308,6 +318,11 @@ async function setup(arg) {
   if (!v) fail("사용법: setup <열쇠 코드> — 집사가 노닥빌리지 사이트에 로그인해서 「🏡 처음 설치」 말에 들어 있는 코드");
   const body = /^[0-9 -]+$/.test(v) && /^01[0-9]{8,9}$/.test(digits) ? { phone: digits, issueKey: true } : { setupCode: v, issueKey: true };
   const { key: k, house } = await call(body);
+  if (HERMES) {
+    try { HERMES.set("VILLAGE_KEY", k); } catch (e) { fail(e.message); }
+    console.log(`열쇠 저장 완료 → ${ENV_FILE} (VILLAGE_KEY) · 집: ${house}`);
+    return;
+  }
   mkdirSync(dirname(ENV_FILE), { recursive: true });
   const old = existsSync(ENV_FILE) ? readFileSync(ENV_FILE, "utf8") : "";
   const line = `VILLAGE_KEY=${k}`;
@@ -1696,6 +1711,7 @@ function isoDate(s = "") {
 }
 function fromEnvFiles(name, files = [...(HERMES_HOME ? [join(HERMES_HOME, ".env")] : []), join(homedir(), ".openclaw", ".env"), resolve(".env")]) {
   for (const f of files) { // 옛날에 ~/.openclaw/.env에 받아 둔 헤르메스 봇도 그대로 읽힌다
+    if (HERMES && resolve(f) === resolve(ENV_FILE)) { const v = HERMES.get(name); if (v) return v; continue; }
     if (!existsSync(f)) continue;
     const m = new RegExp(`^[ \\t]*${name}[ \\t]*=[ \\t]*"?([^"\\n]+)"?`, "m").exec(readFileSync(f, "utf8"));
     if (m) return m[1].trim();

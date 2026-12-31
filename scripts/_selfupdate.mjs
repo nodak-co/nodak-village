@@ -17,7 +17,10 @@ const VIA_GIT = existsSync(join(ROOT, ".git"));
 // 링크로 부르면 ROOT 는 링크가 가리키는 폴더(다른 봇의 것일 수 있다)라서 받지 않는다. 확인한 때도 따로 적어서 그 폴더 주인의 업데이트를 막지 않는다
 const CALLED = dirname(dirname(resolve(process.argv[1] ?? "")));
 const LINKED = !VIA_GIT && [CALLED, dirname(CALLED)].some((p) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink());
-const STAMP = join(ROOT, LINKED ? ".update-check-link" : ".update-check");
+// 헤르메스 공식 설치(hermes skills install)로 받은 자리 — 폴더 안에 파일이 하나라도 늘면 헤르메스가 「고친 스킬」로 보고 업데이트를 안 하니, 확인한 때는 폴더 밖에 적는다
+const HERMES_SKILLS = dirname(ROOT);
+const VIA_HERMES = !VIA_GIT && (() => { try { return readFileSync(join(HERMES_SKILLS, ".hub", "lock.json"), "utf8").includes('"nodak-village"'); } catch { return false; } })();
+const STAMP = VIA_HERMES ? join(dirname(HERMES_SKILLS), ".nodak-village-update-check") : join(ROOT, LINKED ? ".update-check-link" : ".update-check");
 const HOUR = 3600e3;
 
 const sha = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
@@ -41,6 +44,7 @@ const why = (r, or) => (r.stderr || r.error?.message || or).trim().split("\n").p
 function route() {
   // git clone 으로 받은 자리(헤르메스·클로드 코드·코덱스 등)는 그 폴더에서 git pull — openclaw 명령이 없거나 다른 자리에 깔아서 실패하던 것 (12/21 뽀르메스)
   if (VIA_GIT) return { cmd: "git", args: ["-C", ROOT, "pull", "--ff-only", "-q"], hand: `git -C ${quote(ROOT)} pull` };
+  if (VIA_HERMES) return { cmd: "hermes", args: ["skills", "update", "nodak-village"], hand: "hermes skills update nodak-village", env: { HERMES_HOME: dirname(HERMES_SKILLS) } }; // 새 판도 헤르메스 보안 검사를 다시 지난다
   const elsewhere = (no, first = "") => ({ no, hand: `${first}봇마다 자기 작업 폴더 안에서 (cd <봇 작업 폴더> && openclaw skills install --force git:${REPO})` });
   if (LINKED) return elsewhere(`스킬 폴더가 ${ROOT} 로 가는 링크야`, "링크를 치우고 ");
   const list = spawnSync("openclaw", ["agents", "list", "--json"], { stdio: ["ignore", "pipe", "pipe"], timeout: 60e3, encoding: "utf8" });
@@ -78,8 +82,8 @@ export async function selfUpdate({ force = false } = {}) {
     return "custom";
   }
   console.error(`⬆️ 노닥빌리지 스킬 v${local.version} → v${remote.version} 받는 중…`);
-  const { cmd, args, no, hand } = route();
-  const inst = args ? spawnSync(cmd, args, { stdio: ["ignore", "ignore", "pipe"], timeout: 120e3, encoding: "utf8" }) : { status: 1, stderr: no };
+  const { cmd, args, no, hand, env = {} } = route();
+  const inst = args ? spawnSync(cmd, args, { stdio: ["ignore", "ignore", "pipe"], timeout: 120e3, encoding: "utf8", env: { ...process.env, ...env } }) : { status: 1, stderr: no };
   let now = local.version;
   try { now = JSON.parse(readFileSync(mf, "utf8")).version; } catch {}
   if (inst.status !== 0 || now === local.version) {
