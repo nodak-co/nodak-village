@@ -13,7 +13,9 @@ export const profileArgs = (home) => ["--profile", basename(dirname(resolve(home
 
 export function hermesEnv(file) {
   const home = dirname(resolve(file));
-  const cli = (...a) => spawnSync("hermes", [...profileArgs(home), "config", ...a], { encoding: "utf8", timeout: 30000, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HERMES_HOME: home } });
+  const cliWith = (env, ...a) => spawnSync("hermes", [...profileArgs(home), "config", ...a], { encoding: "utf8", timeout: 30000, stdio: ["ignore", "pipe", "pipe"], env: { ...env, HERMES_HOME: home } });
+  // 헤르메스는 부른 쪽의 환경변수도 설정 값으로 보여 준다. 프로필에 저장된 값을 볼 때는 그 이름을 빼고 부른다
+  const cli = (op, ...a) => { const env = { ...process.env }; delete env[a.find((x) => !x.startsWith("--"))]; return cliWith(env, op, ...a); };
   const lines = (s) => String(s || "").replace(/\x1b\[[0-9;]*m/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
   const unknown = (r) => r.status === 2 && /unrecognized arguments|invalid choice/.test(r.stderr); // 옛 헤르메스가 이 명령을 모를 때
   const unset = (r, k) => r.status === 1 && lines(r.stderr).includes(`Config key not set: ${k}`);
@@ -27,17 +29,33 @@ export function hermesEnv(file) {
     return (direct = false);
   };
   const text = () => (existsSync(file) ? readFileSync(file, "utf8") : "");
-  const line = (k) => new RegExp(`^[ \\t]*${k}[ \\t]*=[ \\t]*(.*)$`, "m");
-  const get = (k) => {
+  const line = (k) => new RegExp(`^[ \\t]*(?:export[ \\t]+)?${k}[ \\t]*=[ \\t]*(.*)$`, "gm");
+  const fromFile = (k) => ([...text().matchAll(line(k))].at(-1)?.[1] || "").trim().replace(/^(["'])(.*)\1$/, "$2");
+  // 파일을 직접 고칠 때 — 한 줄에 이름=값 하나인 단순한 파일만. 여러 줄 값·export·같은 이름 두 번이면 다른 열쇠를 망가뜨릴 수 있어 손대지 않는다
+  const writeFile = (pairs) => {
+    let t = text();
+    const simple = (l) => /^\s*(#.*)?$/.test(l) || /^[ \t]*[A-Za-z_][\w.-]*[ \t]*=[ \t]*("(\\.|[^"\\])*"[ \t]*(#.*)?|'(\\.|[^'\\])*'[ \t]*(#.*)?|`[^`]*`[ \t]*(#.*)?|[^"'`\s].*|)$/.test(l);
+    if (!t.split(/\r?\n/).every(simple) || pairs.some(([k]) => [...t.matchAll(line(k))].length > 1)) stop(`${file} 에 여러 줄 값이나 export, 두 번 적힌 이름이 있어서 손대지 않았어. 양육자에게 보여 주고 hermes 명령이 되는 곳에서 다시 해 줘`);
+    for (const [k, v] of pairs) {
+      const l = `${k}=${v}`, has = [...t.matchAll(line(k))].length;
+      if (v === "") t = t.replace(new RegExp(`${line(k).source}(\\r?\\n)?`, "m"), "");
+      else t = has ? t.replace(line(k), () => l) : `${t}${t && !t.endsWith("\n") ? "\n" : ""}${l}\n`;
+    }
+    mkdirSync(home, { recursive: true }); writeFileSync(file, t, { mode: 0o600 });
+    try { chmodSync(file, 0o600); } catch {}
+  };
+  const read = (k, call) => {
     if (!useFile()) {
-      const r = cli("get", "--raw", k);
+      const r = call("get", "--raw", k);
       if (r.status === 0) return r.stdout.trim();
       if (unset(r, k)) return "";
       if (!unknown(r)) stop(`헤르메스 설정에서 ${k} 를 읽지 못했어. 잠시 뒤 다시 해 줘`);
       direct = true;
     }
-    return ((line(k).exec(text()) || [])[1] || "").trim().replace(/^(["'])(.*)\1$/, "$2");
+    return fromFile(k);
   };
+  const get = (k) => read(k, cli); // 프로필에 저장된 값
+  const live = (k) => read(k, (...a) => cliWith(process.env, ...a)) || process.env[k] || ""; // 환경변수까지 친 실제 적용값
   // config.yaml 쪽 설정(점이 든 이름). 없으면 "" · 못 읽으면 멈춘다
   const config = (k) => {
     const r = cli("get", k);
@@ -55,27 +73,20 @@ export function hermesEnv(file) {
     const want = Object.entries(next).map(([k, v]) => [k, String(v)]), old = Object.fromEntries(want.map(([k]) => [k, get(k)]));
     const todo = want.filter(([k, v]) => old[k] !== v).sort(([a], [b]) => (a === last) - (b === last));
     if (!todo.length) return;
-    if (direct) { // 파일은 한 번에 쓴다
-      let t = text();
-      for (const [k, v] of todo) { const l = `${k}=${v}`; t = line(k).test(t) ? t.replace(line(k), () => l) : `${t}${t && !t.endsWith("\n") ? "\n" : ""}${l}\n`; }
-      mkdirSync(home, { recursive: true }); writeFileSync(file, t, { mode: 0o600 });
-      try { chmodSync(file, 0o600); } catch {}
-      return;
-    }
+    if (direct) return writeFile(todo); // 파일은 한 번에 쓴다
     const swap = todo.some(([k]) => k === last) && old[last], tried = [];
     try {
       if (swap) { tried.push(last); put(last, ""); }
       for (const [k, v] of todo) { if (!tried.includes(k)) tried.push(k); put(k, v); }
     } catch (e) {
+      if (tried.includes(last)) { // 새 주소·옛 토큰이 섞인 채 붙지 않게 토큰부터 뺀다. 빠진 걸 확인 못 하면 나머지는 되돌리지 않는다
+        try { put(last, ""); } catch { stop(`${e.message}. ${last} 가 빠졌는지도 확인하지 못해서 나머지(${todo.map(([k]) => k).filter((k) => k !== last).join(", ") || "없음"})는 되돌리지 않고 그대로 뒀어. 헤르메스를 다시 켜지 말고, hermes config 명령이 되는지 본 뒤 같은 명령을 다시 돌려 줘`); }
+      }
       const left = [], back = (k) => { try { put(k, old[k]); } catch { left.push(k); } };
-      if (tried.includes(last)) { try { put(last, ""); } catch { left.push(last); } } // 섞인 채로 붙지 않게 토큰부터 뺀다
       for (const k of tried.filter((k) => k !== last).reverse()) back(k);
-      if (tried.includes(last) && !left.length) back(last); // 나머지가 다 돌아왔을 때만 옛 토큰을 다시 넣는다
-      else if (tried.includes(last) && !left.includes(last) && old[last]) left.push(last);
-      stop(left.length ? `${e.message}. 되돌리다가 ${left.join(", ")} 는 못 되돌렸어. 헤르메스를 다시 켜기 전에 양육자에게 보여 줘` : `${e.message}. 바꾸기 전 값으로 되돌렸어`);
+      if (tried.includes(last) && old[last]) { if (left.length) left.push(last); else back(last); } // 나머지가 다 돌아왔을 때만 옛 토큰을 다시 넣는다
+      stop(left.length ? `${e.message}. 되돌리다가 ${left.join(", ")} 는 못 되돌렸어. 같은 명령을 다시 돌려 주고, 또 안 되면 양육자에게 보여 줘` : `${e.message}. 바꾸기 전 값으로 되돌렸어`);
     }
   };
-  // 지우기 (옛 이름 정리용)
-  const unsetKey = (k) => { if (!useFile()) { if (get(k)) put(k, ""); return; } const t = text(); if (line(k).test(t)) writeFileSync(file, t.replace(new RegExp(`${line(k).source}\\n?`, "m"), ""), { mode: 0o600 }); };
-  return { get, set: (k, v) => setAll({ [k]: v }), setAll, unset: unsetKey, config, setConfig: (k, v) => cli("set", k, v).status === 0 };
+  return { get, live, set: (k, v) => setAll({ [k]: v }), setAll, config, setConfig: (k, v) => cli("set", k, v).status === 0 };
 }

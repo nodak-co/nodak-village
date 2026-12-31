@@ -37,8 +37,8 @@ const ff = root + "/fail.json", fail = fs.existsSync(ff) ? JSON.parse(fs.readFil
 if (hit && --hit[0] === 0) { fs.writeFileSync(ff, JSON.stringify(fail)); console.error(hit[1]); process.exit(hit[2] ?? 9); } if (hit) fs.writeFileSync(ff, JSON.stringify(fail));
 const s = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f)) : {}, save = () => { fs.writeFileSync(f, JSON.stringify(s)); fs.appendFileSync(root + "/states", JSON.stringify(s) + "\\n"); };
 if (op === "env-path") console.log(home + "/.env");
-if (op !== "env-path" && op !== "set" && !(k in s)) { console.error("Config key not set: " + k); process.exit(1); }
-if (op === "get") console.log(raw || k.includes(".") ? s[k] : "ab...cd");
+if (op !== "env-path" && op !== "set" && !(k in s) && !(op === "get" && process.env[k])) { console.error("Config key not set: " + k); process.exit(1); }
+if (op === "get") console.log(raw || k.includes(".") ? process.env[k] ?? s[k] : "ab...cd");
 if (op === "set") { s[k] = r[1]; save(); } if (op === "unset") { delete s[k]; save(); }`;
 fs.mkdirSync(`${T}/bin`); fs.writeFileSync(`${T}/bin/hermes`, FAKE, { mode: 0o755 });
 let n = 0;
@@ -52,7 +52,7 @@ const node = (h, args, env = {}) => new Promise((ok) => {
 });
 const api = (h, args, env) => node(h, [path.join(ROOT, "scripts/village-api.mjs"), ...args], env);
 const lib = (h, code, env) => node(h, ["--input-type=module", "-e", `import { hermesEnv } from ${JSON.stringify(pathToFileURL(path.join(ROOT, "scripts/_hermes.mjs")).href)}; const e = hermesEnv(${JSON.stringify(`${h}/.env`)}); ${code}`], env);
-const connect = (h) => { fs.writeFileSync(`${T}/mm`, `NODAK_MM_URL=${URL_}\nNODAK_MM_TOKEN=newtoken\nNODAK_MM_USERNAME=bot\nNODAK_MM_OWNER_ID=${OWNER}\n`); return node(h, [path.join(ROOT, "scripts/mm/connect.mjs"), "--env", `${T}/mm`, "--hermes"]); };
+const connect = (h, env) => { fs.writeFileSync(`${T}/mm`, `NODAK_MM_URL=${URL_}\nNODAK_MM_TOKEN=newtoken\nNODAK_MM_USERNAME=bot\nNODAK_MM_OWNER_ID=${OWNER}\n`); return node(h, [path.join(ROOT, "scripts/mm/connect.mjs"), "--env", `${T}/mm`, "--hermes"], env); };
 const FLAKY = "temporary backend not set up", LIVE = { MATTERMOST_URL: "https://old", MATTERMOST_TOKEN: "oldtoken", MATTERMOST_ALLOWED_USERS: OWNER, MATTERMOST_HOME_CHANNEL: "home" };
 
 test("명령으로 넣고 가려지지 않은 값을 읽는다. 비밀 파일은 열지도 바꾸지도 않는다", async () => {
@@ -100,4 +100,27 @@ test("다시 연결하다 어디서 멈춰도 새 주소와 옛 토큰이 섞이
 test("되돌리기도 실패하면 토큰을 뺀 채로 두고, 못 되돌린 이름을 알린다", async () => {
   const h = home(LIVE, { "set MATTERMOST_TOKEN": [1, "denied"], "set MATTERMOST_URL": [2, "denied"] }), r = await connect(h);
   assert.equal(r.code, 1); assert.match(r.o, /MATTERMOST_URL.*못 되돌렸어/); assert.ok(!("MATTERMOST_TOKEN" in store(h))); assert.ok(!r.o.includes("oldtoken"));
+});
+test("부모 환경에 같은 열쇠가 있어도 프로필에 진짜로 저장하고, 그 뒤에만 옛 이름을 지운다", async () => {
+  const h = home({ DIARY_KEY: "PAST" }), r = await api(h, ["setup", "CODE"], { VILLAGE_KEY: NEWKEY }); assert.equal(r.code, 0, r.o); assert.deepEqual(store(h), { VILLAGE_KEY: NEWKEY });
+  const bad = home({ DIARY_KEY: "PAST" }, { "set VILLAGE_KEY": [1, "denied"] }), b = await api(bad, ["setup", "CODE"], { VILLAGE_KEY: NEWKEY }); assert.equal(b.code, 1); assert.deepEqual(store(bad), { DIARY_KEY: "PAST" });
+});
+test("부모 환경에 옛 토큰이 있어도 다시 연결된다", async () => {
+  const h = home(LIVE), r = await connect(h, { MATTERMOST_TOKEN: "oldtoken" }); assert.equal(r.code, 0, r.o); assert.equal(store(h).MATTERMOST_TOKEN, "newtoken"); assert.equal(store(h).MATTERMOST_URL, URL_);
+});
+test("모두에게 열림·다른 사람 허용은 환경변수에만 있어도 알아챈다", async () => {
+  for (const env of [{ MATTERMOST_ALLOW_ALL_USERS: "true" }, { MATTERMOST_ALLOWED_USERS: OTHER }]) { const h = home(), r = await connect(h, env); assert.equal(r.code, 1, r.o); assert.match(r.o, /도구 가드가 꺼져/); assert.ok(!("MATTERMOST_TOKEN" in store(h))); }
+});
+test("새 토큰이 빠진 걸 확인 못 하면 주소·명단을 되돌리지 않고, 다시 돌리면 붙는다", async () => {
+  // 토큰 조회: 1 옛 값 · 2 뺀 것 확인 · 3 넣은 것 확인(실패)
+  const h = home({ ...LIVE, MATTERMOST_ALLOWED_USERS: "" }, { "get MATTERMOST_TOKEN": [3, FLAKY], "unset MATTERMOST_TOKEN": [2, FLAKY] }), r = await connect(h);
+  assert.equal(r.code, 1); assert.match(r.o, /되돌리지 않고 그대로 뒀어/); assert.equal(store(h).MATTERMOST_TOKEN, "newtoken"); assert.equal(store(h).MATTERMOST_URL, URL_); assert.equal(store(h).MATTERMOST_ALLOWED_USERS, OWNER);
+  assert.equal((await connect(h)).code, 0);
+});
+test("hermes 가 없을 때 여러 줄 값·export·두 번 적힌 이름이 있으면 읽기만 하고 파일을 안 건드린다", async () => {
+  for (const t of ['MODEL_KEY="a\nDIARY_KEY=inside\nb"\nVILLAGE_KEY=v\n', "export VILLAGE_KEY=v\nDIARY_KEY=PAST\n", "VILLAGE_KEY=x\nVILLAGE_KEY=v\n"]) {
+    const h = home(); fs.writeFileSync(`${h}/.env`, t); const r = await lib(h, 'console.log(e.get("VILLAGE_KEY")); e.setAll({ VILLAGE_KEY: "new", DIARY_KEY: "" })', { PATH: "/nowhere" });
+    assert.notEqual(r.code, 0); assert.match(r.o, /^v\n/); assert.match(r.o, /손대지 않았어/); assert.equal(env0(h), t);
+  }
+  const h = home(); fs.writeFileSync(`${h}/.env`, 'A="x y" # 메모\n\n# 줄\nDIARY_KEY=PAST\nB=\'q\'\n'); const r = await api(h, ["rename-key"], { PATH: "/nowhere" }); assert.equal(r.code, 0, r.o); assert.equal(env0(h), 'A="x y" # 메모\n\n# 줄\nB=\'q\'\nVILLAGE_KEY=PAST\n');
 });

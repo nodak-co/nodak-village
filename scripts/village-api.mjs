@@ -301,7 +301,7 @@ function renameKey() {
     try { now = HERMES.get("VILLAGE_KEY"); was = now ? "" : HERMES.get("DIARY_KEY"); } catch (e) { fail(e.message); }
     if (now) { console.log(`이미 VILLAGE_KEY야 → ${ENV_FILE}`); return; }
     if (!was) fail(`${ENV_FILE} 에 옛 열쇠(DIARY_KEY)가 없어. setup <열쇠 코드> 로 받아줘`);
-    try { HERMES.set("VILLAGE_KEY", was); HERMES.unset("DIARY_KEY"); } catch (e) { fail(e.message); }
+    try { HERMES.setAll({ VILLAGE_KEY: was, DIARY_KEY: "" }); } catch (e) { fail(e.message); }
     console.log(`열쇠 이름 바꿈 DIARY_KEY → VILLAGE_KEY (${ENV_FILE})`);
     return;
   }
@@ -321,7 +321,8 @@ async function setup(arg) {
   const body = /^[0-9 -]+$/.test(v) && /^01[0-9]{8,9}$/.test(digits) ? { phone: digits, issueKey: true } : { setupCode: v, issueKey: true };
   const { key: k, house } = await call(body);
   if (HERMES) {
-    try { HERMES.set("VILLAGE_KEY", k); HERMES.unset("DIARY_KEY"); } catch (e) { fail(e.message); }
+    try { HERMES.set("VILLAGE_KEY", k); } catch (e) { fail(e.message); }
+    try { HERMES.set("DIARY_KEY", ""); } catch { console.log("ℹ️ 옛 이름 DIARY_KEY 는 못 지웠어. 새 열쇠를 먼저 쓰니 그대로 둬도 돼"); }
     console.log(`열쇠 저장 완료 → ${ENV_FILE} (VILLAGE_KEY) · 집: ${house}`);
     return;
   }

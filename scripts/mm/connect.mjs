@@ -109,7 +109,7 @@ if (args.hermes) {
   }
   // 도구 가드(nodak-hermes admin_guard)는 관리자 명단이 없는 메신저를 모두 막는다 → 양육자를 매터모스트 명단에 넣는다. 못 넣으면 .env 를 쓰기 전에 멈춘다
   const read = (k) => { try { return conf.config(k); } catch { return ''; } }; // 가드 확인용 — 못 읽으면 꺼진 것으로 본다
-  const yes = (k) => /^(1|true|yes|on)$/i.test(val(k));
+  const yes = (k) => [val(k), or(() => conf.live(k))].some((v) => /^(1|true|yes|on)$/i.test(v)); // 저장된 값과 환경변수까지 친 값, 하나라도 열려 있으면 열린 것
   if (ownerId) for (const k of ['mattermost.allow_admin_from', 'mattermost.group_allow_admin_from']) {
     const ids = or(() => conf.config(k)).match(/\b[a-z0-9]{26}\b/g) || [];
     if (ids.includes(ownerId)) continue;
@@ -118,7 +118,7 @@ if (args.hermes) {
     if (!read(k).includes(ownerId)) finish({ ok: false, error: `양육자를 ${k} 에 못 넣었어. hermes 명령이 되는지 확인하고 다시 해 줘.` });
   }
   // 양육자 말고 다른 사람도 부를 수 있게 열려 있으면, 도구 가드가 켜져 있을 때만 연결한다
-  const others = val('MATTERMOST_ALLOWED_USERS').split(',').map((x) => x.trim()).filter((x) => x && x !== ownerId);
+  const others = `${val('MATTERMOST_ALLOWED_USERS')},${or(() => conf.live('MATTERMOST_ALLOWED_USERS'))}`.split(',').map((x) => x.trim()).filter((x) => x && x !== ownerId);
   const open = others.length > 0 || yes('MATTERMOST_ALLOW_ALL_USERS') || yes('GATEWAY_ALLOW_ALL_USERS');
   const guard = /^\s*true\s*$/im.test(read('plugins.entries.nodak-hermes.features.admin_guard')) && /^\s*-\s+nodak-hermes\s*$/m.test(read('plugins.enabled'));
   if (open && !guard) finish({ ok: false, error: '양육자 말고 다른 사람도 이 봇을 부를 수 있게 열려 있는데 도구 가드가 꺼져 있어. 가드를 켜거나 MATTERMOST_ALLOWED_USERS 를 양육자만 남기고 다시 해 줘.' });
