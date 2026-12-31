@@ -90,18 +90,19 @@ if (args.hermes) {
   const home = path.dirname(hpath), hc = (...a) => execFileSync('hermes', [...profileArgs(home), ...a], { encoding: 'utf8', timeout: 30000, env: { ...process.env, HERMES_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
   let rooms, urls, configuredTokens; try { const written = mattermostSettings(makeGet(hc), home); rooms = written('group_allowed_chats'); urls = written('url'); configuredTokens = written('token'); } catch { finish({ ok: false, error: '헤르메스 설정을 못 읽어서 아무것도 안 바꿨어. 이 컴퓨터에서 hermes config get model 이 되는지 봐 줘.' }); }
   if (rooms.length) finish({ ok: false, error: '이 헤르메스는 정해 둔 채널의 사람 모두가 부를 수 있게 열려 있어 (group_allowed_chats). 그대로 붙이면 이웃이 도구와 기억을 쓸 수 있어. 아무것도 안 바꿨어. 양육자에게 보여 주고 그 칸을 비운 뒤 다시 해 줘.' });
-  const sameUrl = (a, b) => String(a).trim().replace(/\/+$/, '') === String(b).trim().replace(/\/+$/, '');
-  if (urls.some((x) => !sameUrl(x, url))) finish({ ok: false, error: '헤르메스 설정(config.yaml)의 매터모스트 주소가 입주 열쇠의 주소와 달라. 기존 토큰을 다른 서버에 보내지 않게 아무것도 바꾸지 않았어. config.yaml의 주소를 정리한 뒤 다시 해 줘.' });
-  if (configuredTokens.some((x) => String(x).trim() && String(x).trim() !== token)) finish({ ok: false, error: '헤르메스 설정(config.yaml)에 이미 다른 봇의 매터모스트 토큰이 있어. 그대로 붙이면 그 봇의 연결을 끊을 수 있어. 양육자에게 보여 주고 config.yaml의 토큰을 정리한 뒤 다시 해 줘.' });
-  // 값은 헤르메스 명령으로 하나씩 읽고 쓴다. 파일을 통째로 베껴 두지 않는다(마을과 상관없는 열쇠까지 두 벌이 된다). 쓰기는 아래 검사를 다 지난 뒤 한 번에
   const conf = hermesEnv(hpath), next = {};
   const put = (k, v) => { next[k] = v; };
   const or = (f) => { try { return f(); } catch (e) { finish({ ok: false, error: e.message }); } }; // 못 읽은 값을 빈 값으로 넘기지 않고 멈춘다
   const val = (k) => String(next[k] ?? or(() => conf.get(k))).trim();
+  const sameUrl = (a, b) => String(a).trim().replace(/\/+$/, '') === String(b).trim().replace(/\/+$/, '');
+  const oldUrl = val('MATTERMOST_URL');
+  if (urls.some((x) => !sameUrl(x, oldUrl || url))) finish({ ok: false, error: '헤르메스 설정(config.yaml)의 매터모스트 주소가 헤르메스 .env의 주소와 달라. 기존 토큰을 다른 서버에 보내지 않게 아무것도 바꾸지 않았어. 두 주소를 정리한 뒤 다시 해 줘.' });
+  if (configuredTokens.some((x) => String(x).trim() && String(x).trim() !== token)) finish({ ok: false, error: '헤르메스 설정(config.yaml)에 이미 다른 봇의 매터모스트 토큰이 있어. 그대로 붙이면 그 봇의 연결을 끊을 수 있어. 양육자에게 보여 주고 config.yaml의 토큰을 정리한 뒤 다시 해 줘.' });
+  // 값은 헤르메스 명령으로 하나씩 읽고 쓴다. 파일을 통째로 베껴 두지 않는다(마을과 상관없는 열쇠까지 두 벌이 된다). 쓰기는 아래 검사를 다 지난 뒤 한 번에
   // 이미 다른 토큰이 있으면 같은 봇의 다시 연결일 때만 바꾼다. 다른 봇의 연결을 끊지 않게. 그 토큰은 그 토큰이 쓰던 서버에만 묻는다
   const had = val('MATTERMOST_TOKEN');
   if (had && had !== token) {
-    const whois = makeWhois(), at = String(urls[0] ?? val('MATTERMOST_URL'));
+    const whois = makeWhois(), at = String(oldUrl || urls[0] || url);
     const [now, before] = await Promise.all([whois({ url, token }), at ? whois({ url: at, token: had }) : undefined]);
     if (now && before && now !== before) finish({ ok: false, error: '이 헤르메스에는 이미 다른 봇의 매터모스트 토큰이 있어. 그대로 붙이면 그 봇의 연결이 끊겨. 아무것도 안 바꿨어. 내 헤르메스 집(프로필)이 맞는지 보고, 그 집의 .env 를 --hermes 뒤에 적어 줘.' });
     if ((!now || !before) && !args.replace) finish({ ok: false, error: '이 헤르메스에 이미 있는 매터모스트 토큰이 누구 것인지 확인하지 못했어 (만료됐거나 서버가 대답하지 않아). 아무것도 안 바꿨어. 잠시 뒤 다시 해 보고, 그래도 같으면 양육자에게 보여 줘. 이 봇의 옛 토큰이 맞다고 양육자가 확인했을 때만 --replace 를 붙여서 다시 해 줘.' });
