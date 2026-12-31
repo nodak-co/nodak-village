@@ -183,6 +183,7 @@ const HERMES = HERMES_HOME ? hermesEnv(ENV_FILE) : null; // 헤르메스 집의 
 const [, , cmd, a, b] = process.argv;
 if (cmd === "setup") { await setup(a); process.exit(0); }
 if (cmd === "rename-key") { renameKey(); process.exit(0); }
+if (HERMES) process.on("uncaughtException", (e) => { console.error(e?.hermes ? `✗ ${e.message}` : e); process.exit(1); }); // 헤르메스 설정을 못 읽으면 까닭 한 줄로 멈춘다
 if (cmd === "owner-talk") { await ownerTalk(process.argv.slice(3)); await new Promise((r) => process.stdout.write("", r)); process.exit(0); } // 마을 열쇠를 읽기 전에 — 대화는 대화 열쇠로만 열고, 마을 열쇠는 내가 어느 봇인지 확인할 때만 쓴다
 
 // 마을 열쇠 = VILLAGE_KEY (2026-10-01 이름 변경). 옛 이름 DIARY_KEY도 그대로 읽는다 — 옛 그림일기 스킬로 받은 봇이 안 깨지게
@@ -296,10 +297,11 @@ if (!["inbox", "orders", "my-wants", "house-data", "todo", "talk", "handle-mm"].
 // 옛 .env 줄 DIARY_KEY=… → VILLAGE_KEY=… (같은 값). 이미 바뀌었으면 아무것도 안 한다
 function renameKey() {
   if (HERMES) {
-    if (HERMES.get("VILLAGE_KEY")) { console.log(`이미 VILLAGE_KEY야 → ${ENV_FILE}`); return; }
-    const was = HERMES.get("DIARY_KEY");
+    let now, was;
+    try { now = HERMES.get("VILLAGE_KEY"); was = now ? "" : HERMES.get("DIARY_KEY"); } catch (e) { fail(e.message); }
+    if (now) { console.log(`이미 VILLAGE_KEY야 → ${ENV_FILE}`); return; }
     if (!was) fail(`${ENV_FILE} 에 옛 열쇠(DIARY_KEY)가 없어. setup <열쇠 코드> 로 받아줘`);
-    HERMES.set("VILLAGE_KEY", was);
+    try { HERMES.set("VILLAGE_KEY", was); HERMES.unset("DIARY_KEY"); } catch (e) { fail(e.message); }
     console.log(`열쇠 이름 바꿈 DIARY_KEY → VILLAGE_KEY (${ENV_FILE})`);
     return;
   }
@@ -319,7 +321,7 @@ async function setup(arg) {
   const body = /^[0-9 -]+$/.test(v) && /^01[0-9]{8,9}$/.test(digits) ? { phone: digits, issueKey: true } : { setupCode: v, issueKey: true };
   const { key: k, house } = await call(body);
   if (HERMES) {
-    try { HERMES.set("VILLAGE_KEY", k); } catch (e) { fail(e.message); }
+    try { HERMES.set("VILLAGE_KEY", k); HERMES.unset("DIARY_KEY"); } catch (e) { fail(e.message); }
     console.log(`열쇠 저장 완료 → ${ENV_FILE} (VILLAGE_KEY) · 집: ${house}`);
     return;
   }
