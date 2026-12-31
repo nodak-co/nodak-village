@@ -88,8 +88,11 @@ if (args.hermes) {
   if (!fs.existsSync(path.dirname(hpath))) finish({ ok: false, error: `${path.dirname(hpath)}가 없어. 헤르메스가 깔린 곳이 맞는지 확인` });
   // group_allowed_chats 에 적힌 채널은 헤르메스가 허용 명단을 안 보고 모두 들인다. 도구 가드와 상관없이 안 붙인다
   const home = path.dirname(hpath), hc = (...a) => execFileSync('hermes', [...profileArgs(home), ...a], { encoding: 'utf8', timeout: 30000, env: { ...process.env, HERMES_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
-  let rooms, urls; try { const written = mattermostSettings(makeGet(hc), home); rooms = written('group_allowed_chats'); urls = written('url'); } catch { finish({ ok: false, error: '헤르메스 설정을 못 읽어서 아무것도 안 바꿨어. 이 컴퓨터에서 hermes config get model 이 되는지 봐 줘.' }); }
+  let rooms, urls, configuredTokens; try { const written = mattermostSettings(makeGet(hc), home); rooms = written('group_allowed_chats'); urls = written('url'); configuredTokens = written('token'); } catch { finish({ ok: false, error: '헤르메스 설정을 못 읽어서 아무것도 안 바꿨어. 이 컴퓨터에서 hermes config get model 이 되는지 봐 줘.' }); }
   if (rooms.length) finish({ ok: false, error: '이 헤르메스는 정해 둔 채널의 사람 모두가 부를 수 있게 열려 있어 (group_allowed_chats). 그대로 붙이면 이웃이 도구와 기억을 쓸 수 있어. 아무것도 안 바꿨어. 양육자에게 보여 주고 그 칸을 비운 뒤 다시 해 줘.' });
+  const sameUrl = (a, b) => String(a).trim().replace(/\/+$/, '') === String(b).trim().replace(/\/+$/, '');
+  if (urls.some((x) => !sameUrl(x, url))) finish({ ok: false, error: '헤르메스 설정(config.yaml)의 매터모스트 주소가 입주 열쇠의 주소와 달라. 기존 토큰을 다른 서버에 보내지 않게 아무것도 바꾸지 않았어. config.yaml의 주소를 정리한 뒤 다시 해 줘.' });
+  if (configuredTokens.some((x) => String(x).trim() && String(x).trim() !== token)) finish({ ok: false, error: '헤르메스 설정(config.yaml)에 이미 다른 봇의 매터모스트 토큰이 있어. 그대로 붙이면 그 봇의 연결을 끊을 수 있어. 양육자에게 보여 주고 config.yaml의 토큰을 정리한 뒤 다시 해 줘.' });
   // 값은 헤르메스 명령으로 하나씩 읽고 쓴다. 파일을 통째로 베껴 두지 않는다(마을과 상관없는 열쇠까지 두 벌이 된다). 쓰기는 아래 검사를 다 지난 뒤 한 번에
   const conf = hermesEnv(hpath), next = {};
   const put = (k, v) => { next[k] = v; };

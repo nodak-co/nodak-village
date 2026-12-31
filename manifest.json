@@ -79,7 +79,7 @@
     "scripts/keyring-board.mjs": "4b085d7efd1f14d37d4f1b4c3cdf375c6d4b526a2ef019f199de5ab6b4e8a52b",
     "scripts/make-manifest.mjs": "c2f171e518444e257342035ea1abdf2af834d296a2bbc815cf4cb2f75e9cec28",
     "scripts/mm/avatar.mjs": "8a0ce6d32efe13b82136617dd454f25aab6bcdc0f3f934a49672c716ceb7ffa4",
-    "scripts/mm/connect.mjs": "554012af209b14ac37c9ac01ca00997614ac63f28a6087945083e3379ac7ad0a",
+    "scripts/mm/connect.mjs": "a9935f190209a4a0785595ed9220a48e17281ce2ade18b9f894af2eb8a10c3a4",
     "scripts/mm/env-file.mjs": "b5af53c52a45d89868c1a8c242eaf0c5c226e56dbedd506c224441d4c5c4b778",
     "scripts/mm/guard.mjs": "f2aabd40ae7de9204f93363bdcba19c7fdf58bea61a26b917ce9b582a5f7e959",
     "scripts/mm/guest-guard.mjs": "bf83aba0ca7d93d7f6be63cd835697726056956dcc7644ae045a662ed4516a53",

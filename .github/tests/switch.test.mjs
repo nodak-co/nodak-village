@@ -362,6 +362,16 @@ describe('connect.mjs --hermes 는 헤르메스가 읽은 값으로 본다', { c
   it('같은 봇의 옛 토큰이면 새 토큰으로 바꾼다', { start: 'none' }, async (t) => {
     fs.writeFileSync(path.join(t.hh, '.env'), `MATTERMOST_URL=${at(t)}\nMATTERMOST_TOKEN=MY-OLD\n`); const r = await hook(t); assert.equal(r.ok, true, r.o); assert.equal(line(t.hermesEnv(), 'MATTERMOST_TOKEN'), SECRETS.token); assert.ok(!t.hermesEnv().includes('MY-OLD'));
   });
+  it('config.yaml 주소가 .env 주소와 다르면 기존 토큰을 보내지 않는다', { start: 'none', hermes: { config: { 'platforms.mattermost.extra.url': 'https://other.example' }, env: `MATTERMOST_URL=old\nMATTERMOST_TOKEN=X-OTHER\n` } }, async (t) => {
+    const was = [t.hermesEnv(), JSON.stringify(t.hermesConfig())], r = await hook(t); assert.equal(r.ok, false, r.o); assert.match(r.error, /주소가.*달라/); assert.deepEqual([t.hermesEnv(), JSON.stringify(t.hermesConfig())], was); assert.deepEqual(t.writes(), []);
+  });
+  it('config.yaml 주소가 같으면 기존 토큰을 그 서버에서만 확인한다', { start: 'none', hermes: { config: { 'platforms.mattermost.extra.url': 'http://placeholder' }, env: `MATTERMOST_URL=placeholder\nMATTERMOST_TOKEN=MY-OLD\n` } }, async (t) => {
+    const current = at(t), text = t.hermesEnv().replaceAll('placeholder', current); fs.writeFileSync(path.join(t.hh, '.env'), text); const c = t.hermesConfig(); c['platforms.mattermost.extra.url'] = current; fs.writeFileSync(path.join(t.hh, 'config.json'), JSON.stringify(c));
+    const r = await hook(t); assert.equal(r.ok, true, r.o); assert.equal(line(t.hermesEnv(), 'MATTERMOST_TOKEN'), SECRETS.token);
+  });
+  it('config.yaml에만 다른 봇의 토큰이 있으면 DM 전에 멈춘다', { start: 'none', hermes: { config: { 'platforms.mattermost.token': 'X-OTHER' } } }, async (t) => {
+    const was = [t.hermesEnv(), JSON.stringify(t.hermesConfig())], r = await t.node('connect.mjs', ['--env', './.env', '--hermes', path.join(t.hh, '.env')]); assert.equal(r.ok, false, r.o); assert.match(r.error, /config\.yaml.*다른 봇/); assert.deepEqual([t.hermesEnv(), JSON.stringify(t.hermesConfig())], was); assert.deepEqual(t.writes(), []); assert.deepEqual(t.posted(), []);
+  });
   for (const k of ['MATTERMOST_ALLOWED_USERS', 'GATEWAY_ALLOWED_USERS']) for (const [v, why] of [[`["${FRIEND}"]`, /도구 가드가 꺼져/], [`["${OWNER}","${FRIEND}"]`, /도구 가드가 꺼져/], ['["*"]', /도구 가드가 꺼져/], ['[friend', /명단을 읽을 수 없어/], ['[["*"]]', /명단을 읽을 수 없어/]])
     it(`배열로 적힌 명단도 헤르메스처럼 읽는다(${k}=${v})`, { start: 'none', hermes: { env: `${k}=${v}\n` } }, async (t) => {
       const was = t.hermesEnv(), r = await hook(t); assert.equal(r.ok, false, r.o); assert.match(r.error, why); assert.equal(t.hermesEnv(), was); assert.deepEqual(t.hermesConfig(), {});
