@@ -38,7 +38,7 @@ for (const [what, o] of [
   ["아무 허용도 없음", {}],
   ["양육자만 적힘", { env: `MATTERMOST_ALLOWED_USERS=${ME}\nMATTERMOST_ALLOW_ALL_USERS=false\nMATTERMOST_ALLOWED_CHANNELS=abc\n`, config: mm({ allow_admin_from: [ME], group_allow_admin_from: ME, allow_bots: "none", group_allowed_chats: [], token: SECRET }), approved: { [ME]: {} } }],
   ["다른 메신저 사람의 ID", { env: "GATEWAY_ALLOWED_USERS=U0ABC,12345\n" }],
-  ["JSON 배열에 양육자만", { env: `MATTERMOST_ALLOWED_USERS=["${ME}"]\nGATEWAY_ALLOWED_USERS=["${ME}", "U0ABC", 12345]\n` }],
+  ["JSON 배열에 양육자만", { env: `MATTERMOST_ALLOWED_USERS=${ME}\nGATEWAY_ALLOWED_USERS=["${ME}", "U0ABC", 12345]\n` }],
   ["토큰 줄 끝에 메모", { env: `OTHER_TOKEN=${SECRET} # MATTERMOST_ALLOW_ALL_USERS off\n` }],
 ]) test(`괜찮음: ${what}`, () => is(run(o), "양육자만 허용"));
 
@@ -69,6 +69,14 @@ for (const [what, o] of [
 ]) test(`열림: ${what}`, () => { const r = run(o); is(r, "다른 허용 있음"); assert.ok(r.open.length); });
 
 for (const [what, o] of [
+  ["연결하면 깨지는 명단: 배열", { env: `MATTERMOST_ALLOWED_USERS=["${ME}"]\n` }],
+  ["연결하면 깨지는 명단: 따옴표로 감싼 배열", { env: `MATTERMOST_ALLOWED_USERS='["${ME}"]'\n` }],
+  ["연결하면 깨지는 명단: 빈 배열", { env: "MATTERMOST_ALLOWED_USERS='[]'\n" }],
+  ["너무 큰 정수 ID", { env: "GATEWAY_ALLOWED_USERS=[12345678901234567890123456]\n" }],
+  ["hermes config path 에 안내 줄이 섞임", { shell: { FAKE_PATH: "안내\n/tmp/other/config.yaml" } }],
+  ["연결하면 깨지는 명단: 큰따옴표", { env: `MATTERMOST_ALLOWED_USERS="${ME}"\n` }],
+  ["연결하면 깨지는 명단: 작은따옴표", { env: `MATTERMOST_ALLOWED_USERS='${ME}'\n` }],
+  ["양육자 ID에 따옴표", { owner: `"${ME}"` }],
   ["닫히지 않은 배열", { env: `GATEWAY_ALLOWED_USERS=["${OTHER}"\n` }],
   ["배열 안의 배열", { env: `GATEWAY_ALLOWED_USERS=[["${OTHER}"]]\n` }],
   ["모르는 구분 글자", { env: `GATEWAY_ALLOWED_USERS=U0ABC;${OTHER}\n` }],

@@ -22,8 +22,9 @@ const read = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch (e) { if 
 
 const text = read(file);
 const valueIn = (k) => (text.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1]?.trim().replace(/^(["'])(.*)\1$/, '$2') || '';
-const owner = valueIn('NODAK_MM_OWNER_ID');
-if (!/^[a-z0-9]{26}$/.test(owner)) { unknown.push(`${file} 의 NODAK_MM_OWNER_ID`); finish(); }
+const rawIn = (k) => (text.match(new RegExp(`^${k}=(.*)$`, 'm')) || [])[1]?.trim() || '';
+const owner = rawIn('NODAK_MM_OWNER_ID'); // connect.mjs 는 따옴표를 벗기지 않는다
+if (!/^[a-z0-9]{26}$/.test(owner)) { unknown.push(`${file} 의 NODAK_MM_OWNER_ID (따옴표 없이 양육자 ID 하나만 적어 줘)`); finish(); }
 
 const list = (v) => (Array.isArray(v) ? v.flatMap(list) : v && typeof v === 'object' ? Object.keys(v) : String(v ?? '').split(',')).map((x) => String(x).trim()).filter(Boolean);
 const on = (v) => /^(1|true|yes|on)$/i.test(String(v).trim());
@@ -37,7 +38,7 @@ function people(v) {
   let ids;
   if (/[[\]{}"'\\]/.test(v)) {
     try { ids = JSON.parse(v); } catch { return null; }
-    if (!Array.isArray(ids) || ids.some((x) => !['string', 'number'].includes(typeof x))) return null;
+    if (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string' && !Number.isSafeInteger(x))) return null;
     ids = ids.map((x) => String(x).trim()).filter(Boolean);
   } else ids = list(v);
   return ids.every((x) => x === '*' || /^[\w.+@:!=-]+$/.test(x)) ? ids : null;
@@ -55,6 +56,8 @@ function envValue(where, k, v) {
   else unknown.push(at);
 }
 for (const k of oddKeys(text, `${NAMES}|NODAK_MM_OWNER_ID`)) unknown.push(`${file} 의 ${k} (이름=값 한 줄이 아님)`);
+// connect.mjs 는 이 줄 끝에 「,양육자 ID」를 그대로 이어 붙인다. 따옴표나 배열이면 헤르메스가 못 읽는 줄이 돼서 양육자가 명단에서 빠진다
+if (/[[\]{}"'`\\]/.test(rawIn('MATTERMOST_ALLOWED_USERS'))) unknown.push(`${file} 의 MATTERMOST_ALLOWED_USERS (배열이나 따옴표 말고 양육자 ID 하나만 따옴표 없이 적어 줘)`);
 for (const [, k] of text.matchAll(new RegExp(`^(${NAMES})=`, 'gm'))) envValue(file, k, valueIn(k));
 for (const [k, v] of Object.entries(process.env)) if (new RegExp(`^${NAMES}$`).test(k)) envValue('셸 환경변수', k, v);
 
@@ -79,12 +82,14 @@ function walk(where, o) {
 const yaml = path.join(home, 'config.yaml');
 const hermes = (...a) => spawnSync('hermes', a, { encoding: 'utf8', timeout: 60000, env: { ...process.env, HERMES_HOME: home } });
 const real = (p) => { try { return fs.realpathSync(p); } catch { return ''; } };
+/** 경로 한 줄만 나왔고 그 집이 검사하는 집인가 */
+const sameHome = (out) => !/[\r\n]/.test(out) && path.isAbsolute(out) && path.basename(out) === 'config.yaml' && Boolean(real(home)) && real(path.dirname(out)) === real(home);
 const written = read(yaml);
 {
   // 기본 집이면 hermes 가 active_profile 을 따라 다른 프로필을 볼 수 있다. 뒤에 부르는 connect.mjs·hermes gateway restart 도 그 프로필로 가니, 다르면 멈춘다
   const at = hermes('config', 'path');
   if (at.error || at.status !== 0) unknown.push(at.error?.code === 'ENOENT' ? 'hermes 명령을 못 찾음 (설치나 PATH 확인)' : 'hermes config path 가 안 됨 (헤르메스 버전이나 설정 확인)');
-  else if (!at.stdout.split(/\r?\n/).some((l) => l.trim() && real(path.dirname(l.trim())) === real(home))) unknown.push(`hermes 가 ${home} 이 아닌 다른 프로필을 봄 (hermes profile 확인)`);
+  else if (!sameHome(at.stdout.trim())) unknown.push(`hermes 가 ${home} 이 아닌 다른 프로필을 봄 (hermes profile 확인)`);
   else if (written) for (const k of ['mattermost', 'platforms.mattermost', 'gateway.mattermost', 'gateway.platforms.mattermost', 'allow_all_users', 'gateway.allow_all_users']) {
     const r = hermes('config', 'get', k, '--json'), said = String(r.stderr || '');
     // 설정이 깨져도 헤르메스는 0으로 끝나고 예전 값이나 기본값을 준다. 그 값으로 「괜찮다」고 하지 않는다
