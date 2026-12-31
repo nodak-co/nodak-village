@@ -20,8 +20,8 @@ const gateway = () => {
 };
 /** 진짜처럼 묶음 이름(mattermost)으로 물으면 그 아래 칸을 모두 준다 */
 const section = (name) => { const under = Object.entries(config).filter(([key]) => key.startsWith(`${name}.`)); if (!under.length) return undefined; const out = {}; for (const [key, value] of under) { const parts = key.slice(name.length + 1).split('.'), last = parts.pop(); parts.reduce((o, p) => (o[p] ??= {}), out)[last] = value; } return out; };
-/** 점이 없는 이름은 진짜처럼 .env 의 그 줄. export·줄 끝 메모도 알아보고, 두 번 적혔으면 읽을 때는 뒤의 것·고칠 때는 앞의 것. 빈칸이 있으면 따옴표로 감싼다 */
-const envLine = new RegExp(`^(?:export )?${k}=(.*)$`, 'm'), putEnv = (l) => { const t = text('.env'); fs.writeFileSync(at('.env'), envLine.test(t) ? t.replace(l ? envLine : new RegExp(`^(?:export )?${k}=.*\\n?`, 'm'), () => l) : `${t}${t && !t.endsWith('\n') ? '\n' : ''}${l}\n`); };
+/** 점이 없는 이름은 진짜처럼 .env 의 그 줄. export·줄 끝 메모도 알아보고, 두 번 적혔으면 읽을 때는 뒤의 것·고칠 때는 앞의 것, 지울 때는 모두. 빈칸이 있으면 따옴표로 감싼다 */
+const envLine = new RegExp(`^(?:export )?${k}=(.*)$`, 'm'), putEnv = (l) => { const t = text('.env'); fs.writeFileSync(at('.env'), envLine.test(t) ? t.replace(l ? envLine : new RegExp(`^(?:export )?${k}=.*\\n?`, 'gm'), () => l) : `${t}${t && !t.endsWith('\n') ? '\n' : ''}${l}\n`); };
 if (a === 'config' && b === 'env-path') console.log(at('.env'));
 else if (a === 'config' && /^[A-Z_]+$/.test(k ?? '')) {
   if (mode === 'broken') no('bad interpreter');

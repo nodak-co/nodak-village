@@ -54,7 +54,7 @@ const node = (h, args, env = {}) => new Promise((ok) => {
 const api = (h, args, env) => node(h, [path.join(ROOT, "scripts/village-api.mjs"), ...args], env);
 const lib = (h, code, env) => node(h, ["--input-type=module", "-e", `import { hermesEnv } from ${JSON.stringify(pathToFileURL(path.join(ROOT, "scripts/_hermes.mjs")).href)}; const e = hermesEnv(${JSON.stringify(`${h}/.env`)}); ${code}`], env);
 const connect = (h, env) => { fs.writeFileSync(`${T}/mm`, `NODAK_MM_URL=${URL_}\nNODAK_MM_TOKEN=newtoken\nNODAK_MM_USERNAME=bot\nNODAK_MM_OWNER_ID=${OWNER}\n`); return node(h, [path.join(ROOT, "scripts/mm/connect.mjs"), "--env", `${T}/mm`, "--hermes"], env); };
-const FLAKY = "temporary backend not set up", LIVE = { MATTERMOST_URL: "https://old", MATTERMOST_TOKEN: "oldtoken", MATTERMOST_ALLOWED_USERS: OWNER, MATTERMOST_HOME_CHANNEL: "home" };
+const FLAKY = "temporary backend not set up", LIVE = { MATTERMOST_URL: `${URL_}/`, MATTERMOST_TOKEN: "oldtoken", MATTERMOST_ALLOWED_USERS: OWNER, MATTERMOST_HOME_CHANNEL: "home" };
 
 test("명령으로 넣고 가려지지 않은 값을 읽는다. 비밀 파일은 열지도 바꾸지도 않는다", async () => {
   const h = home(); fs.chmodSync(`${h}/.env`, 0); const r = await lib(h, 'e.set("VILLAGE_KEY", "dk_1"); console.log(e.get("VILLAGE_KEY"), "[" + e.get("NOPE") + "]")');
@@ -113,8 +113,8 @@ test("모두에게 열림·다른 사람 허용은 환경변수에만 있어도 
   for (const env of [{ MATTERMOST_ALLOW_ALL_USERS: "true" }, { MATTERMOST_ALLOWED_USERS: OTHER }]) { const h = home(), r = await connect(h, env); assert.equal(r.code, 1, r.o); assert.match(r.o, /도구 가드가 꺼져/); assert.ok(!("MATTERMOST_TOKEN" in store(h))); }
 });
 test("새 토큰이 빠진 걸 확인 못 하면 주소·명단을 되돌리지 않고, 다시 돌리면 붙는다", async () => {
-  // 토큰 조회: 1 옛 값 · 2 뺀 것 확인 · 3 넣은 것 확인(실패)
-  const h = home({ ...LIVE, MATTERMOST_ALLOWED_USERS: "" }, { "get MATTERMOST_TOKEN": [3, FLAKY], "unset MATTERMOST_TOKEN": [2, FLAKY] }), r = await connect(h);
+  // 토큰 조회: 1 누구 것인지 · 2 옛 값 · 3 뺀 것 확인 · 4 넣은 것 확인(실패)
+  const h = home({ ...LIVE, MATTERMOST_ALLOWED_USERS: "" }, { "get MATTERMOST_TOKEN": [4, FLAKY], "unset MATTERMOST_TOKEN": [2, FLAKY] }), r = await connect(h);
   assert.equal(r.code, 1); assert.match(r.o, /되돌리지 않고 그대로 뒀어/); assert.equal(store(h).MATTERMOST_TOKEN, "newtoken"); assert.equal(store(h).MATTERMOST_URL, URL_); assert.equal(store(h).MATTERMOST_ALLOWED_USERS, OWNER);
   assert.equal((await connect(h)).code, 0);
 });

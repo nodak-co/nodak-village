@@ -265,6 +265,8 @@ describe('확인이 안 되거나 다른 봇의 자리면 아무것도 바꾸기
     ['이웃도 부를 수 있는 헤르메스(명단)', only(`MATTERMOST_ALLOWED_USERS=${OWNER},${FRIEND}`), 'hermes', /양육자 말고/],
     ['이웃도 부를 수 있는 헤르메스(모두)', only('GATEWAY_ALLOW_ALL_USERS=true'), 'hermes', /양육자 말고/],
     ['이웃도 부를 수 있는 헤르메스(*)', only('GATEWAY_ALLOWED_USERS=*'), 'hermes', /양육자 말고/],
+    ...['MATTERMOST_ALLOWED_USERS', 'GATEWAY_ALLOWED_USERS'].flatMap((k) => [[`["${FRIEND}"]`, '다른 사람'], [`["${OWNER}", "${FRIEND}"]`, '양육자와 다른 사람'], ['["*"]', '모두']].map(([v, who]) => [`이웃도 부를 수 있는 헤르메스(${k} 배열, ${who})`, only(`${k}=${v}`), 'hermes', /양육자 말고/])),
+    ...['[friend', '{"a":1}', '[["*"]]'].map((v) => [`명단을 읽을 수 없는 헤르메스(${v})`, only(`GATEWAY_ALLOWED_USERS=${v}`), 'hermes', /명단을 읽을 수 없어/]),
     ['다른 봇이 부를 수 있는 헤르메스', { hermes: { config: { 'mattermost.allow_bots': 'mentions' } } }, 'hermes', /양육자 말고/],
     ['오픈클로에 봇이 여럿', { openclaw: { config: (s) => ({ agents: { entries: { dubu: { workspace: s }, other: { workspace: s } } } }) } }, 'openclaw', /여럿/],
     ['오픈클로 봇 폴더에 다른 마을 열쇠', { openclaw: { env: 'VILLAGE_KEY=dk_other\n' } }, 'openclaw', /다른 마을 열쇠/],
@@ -344,6 +346,28 @@ describe('connect.mjs --hermes 는 헤르메스가 읽은 값으로 본다', { c
   });
   it('헤르메스 설정을 못 읽으면 새로 붙이지 않는다', { start: 'none', hermes: { mode: 'broken' } }, async (t) => {
     const was = all(t), r = await t.node('connect.mjs', ['--env', './.env', '--hermes', path.join(t.hh, '.env')]); assert.equal(r.ok, false, r.o); assert.match(r.error, /못 읽어서/); assert.deepEqual(all(t), was);
+  });
+  const hook = (t, ...more) => t.node('connect.mjs', ['--env', './.env', '--switching', '--hermes', path.join(t.hh, '.env'), ...more]), at = (t) => line(read(t.envFile), 'NODAK_MM_URL');
+  for (const [how, text] of [['export', 'export MATTERMOST_TOKEN=X-OTHER\n'], ['줄 끝 메모', 'MATTERMOST_TOKEN=X-OTHER # 메모\n'], ['두 줄', 'MATTERMOST_TOKEN=X-FIRST\nMATTERMOST_TOKEN=X-OTHER\n']])
+    it(`다른 봇의 토큰을 덮어쓰지 않는다(${how})`, { start: 'none' }, async (t) => {
+      fs.writeFileSync(path.join(t.hh, '.env'), `MATTERMOST_URL=${at(t)}\n${text}`);
+      const was = [t.hermesEnv(), JSON.stringify(t.hermesConfig())];
+      for (const more of [[], ['--replace']]) { const r = await hook(t, ...more); assert.equal(r.ok, false, r.o); assert.match(r.error, /다른 봇의 매터모스트 토큰/); assert.ok(!/X-OTHER|X-FIRST/.test(r.o)); assert.deepEqual([t.hermesEnv(), JSON.stringify(t.hermesConfig())], was); }
+      assert.deepEqual(t.writes(), []);
+    });
+  it('누구 것인지 모르는 토큰이면 멈추고, 양육자가 확인한 --replace 로만 바꾼다', { start: 'none', hermes: { env: 'MATTERMOST_URL=http://127.0.0.1:1\nMATTERMOST_TOKEN=X-GONE\n' } }, async (t) => {
+    const was = t.hermesEnv(), r = await hook(t); assert.equal(r.ok, false, r.o); assert.match(r.error, /누구 것인지 확인하지 못했어/); assert.equal(t.hermesEnv(), was); assert.deepEqual(t.hermesConfig(), {});
+    const ok = await hook(t, '--replace'); assert.equal(ok.ok, true, ok.o); assert.equal(line(t.hermesEnv(), 'MATTERMOST_TOKEN'), SECRETS.token);
+  });
+  it('같은 봇의 옛 토큰이면 새 토큰으로 바꾼다', { start: 'none' }, async (t) => {
+    fs.writeFileSync(path.join(t.hh, '.env'), `MATTERMOST_URL=${at(t)}\nMATTERMOST_TOKEN=MY-OLD\n`); const r = await hook(t); assert.equal(r.ok, true, r.o); assert.equal(line(t.hermesEnv(), 'MATTERMOST_TOKEN'), SECRETS.token); assert.ok(!t.hermesEnv().includes('MY-OLD'));
+  });
+  for (const k of ['MATTERMOST_ALLOWED_USERS', 'GATEWAY_ALLOWED_USERS']) for (const [v, why] of [[`["${FRIEND}"]`, /도구 가드가 꺼져/], [`["${OWNER}","${FRIEND}"]`, /도구 가드가 꺼져/], ['["*"]', /도구 가드가 꺼져/], ['[friend', /명단을 읽을 수 없어/], ['[["*"]]', /명단을 읽을 수 없어/]])
+    it(`배열로 적힌 명단도 헤르메스처럼 읽는다(${k}=${v})`, { start: 'none', hermes: { env: `${k}=${v}\n` } }, async (t) => {
+      const was = t.hermesEnv(), r = await hook(t); assert.equal(r.ok, false, r.o); assert.match(r.error, why); assert.equal(t.hermesEnv(), was); assert.deepEqual(t.hermesConfig(), {});
+    });
+  it('양육자만 있는 배열은 붙이고, 매터모스트 명단은 쉼표 글자로 고쳐 쓴다', { start: 'none', hermes: { env: `MATTERMOST_ALLOWED_USERS=["${OWNER}"]\nGATEWAY_ALLOWED_USERS=["${OWNER}", 123456789]\n` } }, async (t) => {
+    const r = await hook(t); assert.equal(r.ok, true, r.o); assert.equal(line(t.hermesEnv(), 'MATTERMOST_ALLOWED_USERS'), OWNER); assert.equal(line(t.hermesEnv(), 'GATEWAY_ALLOWED_USERS'), `["${OWNER}", 123456789]`);
   });
   it('따옴표로 적힌 양육자 명단은 그대로 이어 쓴다', { start: 'none', hermes: { env: `MATTERMOST_ALLOWED_USERS="${OWNER}"\n` } }, async (t) => {
     const r = await t.node('connect.mjs', ['--env', './.env', '--switching', '--hermes', path.join(t.hh, '.env')]); assert.equal(r.ok, true, r.o); assert.equal(line(t.hermesEnv(), 'MATTERMOST_ALLOWED_USERS').replaceAll('"', ''), OWNER);

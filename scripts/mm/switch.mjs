@@ -17,7 +17,7 @@ import { profileArgs } from '../_hermes.mjs';
 import { PLUGIN, lockFor, patchConfig, readConfig, readVillage, tooOld, twins } from './guest-guard.mjs';
 import { accountKey, makeWhois } from './openclaw-guest/index.mjs';
 import { oddKeys } from './env-file.mjs';
-import { makeGet, mattermostSettings } from './hermes-settings.mjs';
+import { makeGet, mattermostSettings, people } from './hermes-settings.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -260,12 +260,12 @@ const hermes = {
     if (Object.values(admin).some((x) => !x.includes(ownerId) && /\b[a-z0-9]{26}\b/.test(x))) stop('이 헤르메스의 매터모스트 관리자 명단에 이미 다른 사람이 있어. 양육자에게 보여 주고 고친 뒤 다시 해 줘.');
     checkEnv(h.file);
     // 헤르메스는 허용된 사람에게 도구와 기억을 모두 연다. 양육자 말고 들어올 길이 하나라도 있으면 안 붙인다
-    const ids = (s) => s.split(',').map((x) => x.trim()).filter(Boolean), yes = (k) => /^(1|true|yes|on)$/i.test(val(k));
+    const ids = (k) => people(val(k)) ?? stop(`${h.file} 의 ${k} 에 적힌 명단을 읽을 수 없어서 누구에게 열려 있는지 몰라. 양육자에게 보여 주고 ID 를 쉼표로 나눠 적은 뒤 다시 해 줘.`), yes = (k) => /^(1|true|yes|on)$/i.test(val(k));
     let paired = [];
     for (const p of ['platforms/pairing', 'pairing']) { const t = readText(path.join(home, p, 'mattermost-approved.json')); if (t) paired.push(...Object.keys(JSON.parse(t))); }
     paired = paired.filter((x) => x !== ownerId);
     const bots = [val('MATTERMOST_ALLOW_BOTS'), ...written('allow_bots')].some((v) => /^\s*(all|mentions)\s*$/i.test(v));
-    const open = ids(val('MATTERMOST_ALLOWED_USERS')).some((x) => x !== ownerId) || ids(val('GATEWAY_ALLOWED_USERS')).some((x) => x === '*' || (/^[a-z0-9]{26}$/.test(x) && x !== ownerId))
+    const open = ids('MATTERMOST_ALLOWED_USERS').some((x) => x !== ownerId) || ids('GATEWAY_ALLOWED_USERS').some((x) => x === '*' || (/^[a-z0-9]{26}$/.test(x) && x !== ownerId))
       || yes('MATTERMOST_ALLOW_ALL_USERS') || yes('GATEWAY_ALLOW_ALL_USERS') || bots || written('group_allowed_chats').length || paired.length;
     if (open) stop('이 헤르메스는 양육자 말고 다른 사람이나 봇도 부를 수 있게 열려 있어. 그대로 붙이면 이웃이 도구와 기억을 쓸 수 있어. 양육자에게 보여 주고 양육자만 남긴 뒤 다시 해 줘.');
     return { home, before: { env: linesOf(h.file, [...HERMES_KEYS, ...MOVE]), admin: Object.fromEntries(Object.entries(admin).filter(([, x]) => !x.includes(ownerId))), running: Boolean(h.pids()) } };

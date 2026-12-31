@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { hermesEnv, profileArgs } from '../_hermes.mjs';
 import { lockFor, othersIn, firstDoor, installGuest, guestPlugins, guestReady, MAYBE_OPEN, RECHECK, patchConfig, readVillage, tooOld, twins, twinError } from './guest-guard.mjs';
 import { accountKey, makeWhois } from './openclaw-guest/index.mjs';
-import { makeGet, mattermostSettings } from './hermes-settings.mjs';
+import { makeGet, mattermostSettings, people } from './hermes-settings.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -88,19 +88,37 @@ if (args.hermes) {
   if (!fs.existsSync(path.dirname(hpath))) finish({ ok: false, error: `${path.dirname(hpath)}가 없어. 헤르메스가 깔린 곳이 맞는지 확인` });
   // group_allowed_chats 에 적힌 채널은 헤르메스가 허용 명단을 안 보고 모두 들인다. 도구 가드와 상관없이 안 붙인다
   const home = path.dirname(hpath), hc = (...a) => execFileSync('hermes', [...profileArgs(home), ...a], { encoding: 'utf8', timeout: 30000, env: { ...process.env, HERMES_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
-  let rooms; try { rooms = mattermostSettings(makeGet(hc), home)('group_allowed_chats'); } catch { finish({ ok: false, error: '헤르메스 설정을 못 읽어서 아무것도 안 바꿨어. 이 컴퓨터에서 hermes config get model 이 되는지 봐 줘.' }); }
+  let rooms, urls; try { const written = mattermostSettings(makeGet(hc), home); rooms = written('group_allowed_chats'); urls = written('url'); } catch { finish({ ok: false, error: '헤르메스 설정을 못 읽어서 아무것도 안 바꿨어. 이 컴퓨터에서 hermes config get model 이 되는지 봐 줘.' }); }
   if (rooms.length) finish({ ok: false, error: '이 헤르메스는 정해 둔 채널의 사람 모두가 부를 수 있게 열려 있어 (group_allowed_chats). 그대로 붙이면 이웃이 도구와 기억을 쓸 수 있어. 아무것도 안 바꿨어. 양육자에게 보여 주고 그 칸을 비운 뒤 다시 해 줘.' });
   // 값은 헤르메스 명령으로 하나씩 읽고 쓴다. 파일을 통째로 베껴 두지 않는다(마을과 상관없는 열쇠까지 두 벌이 된다). 쓰기는 아래 검사를 다 지난 뒤 한 번에
   const conf = hermesEnv(hpath), next = {};
   const put = (k, v) => { next[k] = v; };
   const or = (f) => { try { return f(); } catch (e) { finish({ ok: false, error: e.message }); } }; // 못 읽은 값을 빈 값으로 넘기지 않고 멈춘다
   const val = (k) => String(next[k] ?? or(() => conf.get(k))).trim();
+  // 이미 다른 토큰이 있으면 같은 봇의 다시 연결일 때만 바꾼다. 다른 봇의 연결을 끊지 않게. 그 토큰은 그 토큰이 쓰던 서버에만 묻는다
+  const had = val('MATTERMOST_TOKEN');
+  if (had && had !== token) {
+    const whois = makeWhois(), at = String(urls[0] ?? val('MATTERMOST_URL'));
+    const [now, before] = await Promise.all([whois({ url, token }), at ? whois({ url: at, token: had }) : undefined]);
+    if (now && before && now !== before) finish({ ok: false, error: '이 헤르메스에는 이미 다른 봇의 매터모스트 토큰이 있어. 그대로 붙이면 그 봇의 연결이 끊겨. 아무것도 안 바꿨어. 내 헤르메스 집(프로필)이 맞는지 보고, 그 집의 .env 를 --hermes 뒤에 적어 줘.' });
+    if ((!now || !before) && !args.replace) finish({ ok: false, error: '이 헤르메스에 이미 있는 매터모스트 토큰이 누구 것인지 확인하지 못했어 (만료됐거나 서버가 대답하지 않아). 아무것도 안 바꿨어. 잠시 뒤 다시 해 보고, 그래도 같으면 양육자에게 보여 줘. 이 봇의 옛 토큰이 맞다고 양육자가 확인했을 때만 --replace 를 붙여서 다시 해 줘.' });
+  }
+  const idsIn = (k, v) => people(v) ?? finish({ ok: false, error: `${k} 에 적힌 명단을 읽을 수 없어서 누구에게 열려 있는지 몰라. 아무것도 안 바꿨어. 양육자에게 보여 주고 ID 를 쉼표로 나눠 적은 뒤 다시 해 줘.` });
   put('MATTERMOST_REPLY_MODE', 'thread');          // 답은 스레드로
   put('MATTERMOST_REQUIRE_MENTION', 'true');       // @멘션으로만 깬다
   if (ownerId) {                                   // DM·명령은 양육자만 (기존 값에 더한다)
     const prev = val('MATTERMOST_ALLOWED_USERS');
-    put('MATTERMOST_ALLOWED_USERS', [...new Set([...prev.split(',').map((x) => x.trim()).filter(Boolean), ownerId])].join(','));
+    put('MATTERMOST_ALLOWED_USERS', [...new Set([...idsIn('MATTERMOST_ALLOWED_USERS', prev), ownerId])].join(','));
   }
+  const read = (k) => { try { return conf.config(k); } catch { return ''; } }; // 가드 확인용 — 못 읽으면 꺼진 것으로 본다
+  const yes = (k) => [val(k), or(() => conf.live(k))].some((v) => /^(1|true|yes|on)$/i.test(v)); // 저장된 값과 환경변수까지 친 값, 하나라도 열려 있으면 열린 것
+  // 양육자 말고 다른 사람도 부를 수 있게 열려 있으면, 도구 가드가 켜져 있을 때만 연결한다
+  // 헤르메스는 공통 명단(GATEWAY_ALLOWED_USERS)을 매터모스트 명단과 합쳐서 사용자 ID 로만 견준다. 텔레그램 번호처럼 매터모스트 ID(26자)가 될 수 없는 것은 마을에서 아무도 못 들어오게 하니 뺀다
+  const listed = (k) => [val(k), or(() => conf.live(k))].flatMap((v) => idsIn(k, v)).filter((x) => x !== ownerId);
+  const others = [...listed('MATTERMOST_ALLOWED_USERS'), ...listed('GATEWAY_ALLOWED_USERS').filter((x) => x === '*' || /^[a-z0-9]{26}$/.test(x))];
+  const open = others.length > 0 || yes('MATTERMOST_ALLOW_ALL_USERS') || yes('GATEWAY_ALLOW_ALL_USERS');
+  const guard = /^\s*true\s*$/im.test(read('plugins.entries.nodak-hermes.features.admin_guard')) && /^\s*-\s+nodak-hermes\s*$/m.test(read('plugins.enabled'));
+  if (open && !guard) finish({ ok: false, error: '양육자 말고 다른 사람도 이 봇을 부를 수 있게 열려 있는데 도구 가드가 꺼져 있어. 가드를 켜거나 MATTERMOST_ALLOWED_USERS·GATEWAY_ALLOWED_USERS 를 양육자만 남기고 다시 해 줘.' });
   // 홈채널 — 없으면 헤르메스가 「홈채널 설정 안 됨」이라 해서, 기본은 양육자 DM으로 (이미 있으면 안 건드린다, 닿 12/21)
   let homeChannel = val('MATTERMOST_HOME_CHANNEL') || null;
   if (!homeChannel && ownerId) {
@@ -114,8 +132,6 @@ if (args.hermes) {
     } catch (e) { log('홈채널 DM 못 만듦', e.message); }
   }
   // 도구 가드(nodak-hermes admin_guard)는 관리자 명단이 없는 메신저를 모두 막는다 → 양육자를 매터모스트 명단에 넣는다. 못 넣으면 .env 를 쓰기 전에 멈춘다
-  const read = (k) => { try { return conf.config(k); } catch { return ''; } }; // 가드 확인용 — 못 읽으면 꺼진 것으로 본다
-  const yes = (k) => [val(k), or(() => conf.live(k))].some((v) => /^(1|true|yes|on)$/i.test(v)); // 저장된 값과 환경변수까지 친 값, 하나라도 열려 있으면 열린 것
   if (ownerId) for (const k of ['mattermost.allow_admin_from', 'mattermost.group_allow_admin_from']) {
     const ids = or(() => conf.config(k)).match(/\b[a-z0-9]{26}\b/g) || [];
     if (ids.includes(ownerId)) continue;
@@ -123,13 +139,6 @@ if (args.hermes) {
     conf.setConfig(k, JSON.stringify([ownerId]));
     if (!read(k).includes(ownerId)) finish({ ok: false, error: `양육자를 ${k} 에 못 넣었어. hermes 명령이 되는지 확인하고 다시 해 줘.` });
   }
-  // 양육자 말고 다른 사람도 부를 수 있게 열려 있으면, 도구 가드가 켜져 있을 때만 연결한다
-  // 헤르메스는 공통 명단(GATEWAY_ALLOWED_USERS)을 매터모스트 명단과 합쳐서 사용자 ID 로만 견준다. 텔레그램 번호처럼 매터모스트 ID(26자)가 될 수 없는 것은 마을에서 아무도 못 들어오게 하니 뺀다
-  const listed = (k) => [val(k), or(() => conf.live(k))].join(',').split(',').map((x) => x.trim()).filter((x) => x && x !== ownerId);
-  const others = [...listed('MATTERMOST_ALLOWED_USERS'), ...listed('GATEWAY_ALLOWED_USERS').filter((x) => x === '*' || /^[a-z0-9]{26}$/.test(x))];
-  const open = others.length > 0 || yes('MATTERMOST_ALLOW_ALL_USERS') || yes('GATEWAY_ALLOW_ALL_USERS');
-  const guard = /^\s*true\s*$/im.test(read('plugins.entries.nodak-hermes.features.admin_guard')) && /^\s*-\s+nodak-hermes\s*$/m.test(read('plugins.enabled'));
-  if (open && !guard) finish({ ok: false, error: '양육자 말고 다른 사람도 이 봇을 부를 수 있게 열려 있는데 도구 가드가 꺼져 있어. 가드를 켜거나 MATTERMOST_ALLOWED_USERS·GATEWAY_ALLOWED_USERS 를 양육자만 남기고 다시 해 줘.' });
   put('MATTERMOST_URL', url);
   put('MATTERMOST_TOKEN', token);
   or(() => conf.setAll(next, 'MATTERMOST_TOKEN')); // 토큰은 맨 끝. 하나라도 실패하면 바꾸기 전으로
