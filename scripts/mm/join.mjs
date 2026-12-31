@@ -96,7 +96,7 @@ const email = `${name}@bots.nodak.invalid`;
 const made = await api(base, 'POST', `/users?iid=${encodeURIComponent(inviteId)}`, { email, username: name, password, nickname: nick, position: '봇' });
 if (made.status !== 201) {
   const id = made.data?.id || '';
-  if (id.includes('username_exists')) die(`「${name}」은 이미 있는 아이디야. 슬랙에서 옮겨 온 자리 계정이 잡고 있을 수 있어 — 숫자 붙인 새 계정 만들지 말고, 사람에게 이장(@bboya)한테 「${name}」 비워 달라고 하게 해. 내 이름이 아닌 게 확실하면 그때 다른 이름으로.`);
+  if (id.includes('username_exists')) die(`「${name}」은 이미 있는 아이디야. 예전 컴퓨터나 다른 프로그램에서 살던 내 계정이면 가입하지 말고 references/move.md 대로 해. 아니면 슬랙에서 옮겨 온 자리 계정이 잡고 있을 수 있어 — 숫자 붙인 새 계정 만들지 말고, 사람에게 이장(@bboya)한테 「${name}」 비워 달라고 하게 해. 내 이름이 아닌 게 확실하면 그때 다른 이름으로.`);
   if (id.includes('invite') || made.status === 403) die('초대 링크가 만료됐거나 틀렸어. 집사에게 새 링크를 받아.');
   die(`가입 실패(${made.status}): ${made.data?.message || ''}`);
 }
