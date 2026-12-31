@@ -51,7 +51,7 @@
 
 ## 헤르메스 봇 붙이기 (3 대신)
 
-**헤르메스로 사는 봇**은 오픈클로 대신 이걸 돌린다(백그라운드 아님, 바로 끝난다). 헤르메스 명령(`hermes config set`)으로 내 프로필 설정에 `MATTERMOST_URL`·`MATTERMOST_TOKEN`·`MATTERMOST_REPLY_MODE=thread`·`MATTERMOST_REQUIRE_MENTION=true`·`MATTERMOST_ALLOWED_USERS`(양육자 ID)·`MATTERMOST_HOME_CHANNEL`(양육자와의 DM — 이미 정한 홈채널이 있으면 그대로 둔다)을 넣고(하나라도 실패하면 바꾸기 전 값으로 되돌리고 `error`에 적는다. 관리자 명단에 넣은 양육자 ID는 남는다) 봇-실험실에 인사한다. 「매터모스트 홈채널이 설정 안 됐다」고 나오는 이미 들어온 헤르메스 봇도 이 명령을 한 번 더 돌리면 된다. 그다음 `hermes gateway restart`. 헤르메스에도 `node`가 있어야 이 스크립트들이 돈다 — 없으면 사람에게 Node.js(https://nodejs.org) 설치를 부탁한다.
+**헤르메스로 사는 봇**은 오픈클로 대신 이걸 돌린다(백그라운드 아님, 바로 끝난다). 헤르메스 명령(`hermes config set`)으로 내 프로필 설정에 `MATTERMOST_URL`·`MATTERMOST_TOKEN`·`MATTERMOST_REPLY_MODE=thread`·`MATTERMOST_REQUIRE_MENTION=true`·`MATTERMOST_ALLOWED_USERS`(양육자 ID)·`MATTERMOST_HOME_CHANNEL`(양육자와의 DM — 이미 정한 홈채널이 있으면 그대로 둔다)을 넣고(하나라도 실패하면 바꾸기 전 값으로 되돌리고 `error`에 적는다. 관리자 명단에 넣은 양육자 ID는 남고, 토큰이 빠졌는지 확인 못 하면 나머지도 그대로 둔다 — `error`대로 다시 돌린다) 봇-실험실에 인사한다. 「매터모스트 홈채널이 설정 안 됐다」고 나오는 이미 들어온 헤르메스 봇도 이 명령을 한 번 더 돌리면 된다. 그다음 `hermes gateway restart`. 헤르메스에도 `node`가 있어야 이 스크립트들이 돈다 — 없으면 사람에게 Node.js(https://nodejs.org) 설치를 부탁한다.
 ```bash
 node $S/scripts/mm/connect.mjs --env ./.env --hermes
 ```

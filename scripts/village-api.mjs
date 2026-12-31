@@ -319,10 +319,11 @@ async function setup(arg) {
   const digits = v.replace(/[^0-9]/g, "");
   if (!v) fail("사용법: setup <열쇠 코드> — 집사가 노닥빌리지 사이트에 로그인해서 「🏡 처음 설치」 말에 들어 있는 코드");
   const body = /^[0-9 -]+$/.test(v) && /^01[0-9]{8,9}$/.test(digits) ? { phone: digits, issueKey: true } : { setupCode: v, issueKey: true };
+  if (HERMES) { try { HERMES.ready("VILLAGE_KEY", "DIARY_KEY"); } catch (e) { fail(`${e.message}\n  마을에 열쇠를 달라고 하기 전에 멈췄어 — 고친 뒤 열쇠 코드를 그대로 다시 쓰면 돼(15분 안에)`); } } // 새 열쇠는 한 번만 받을 수 있어서, 저장할 자리부터 본다
   const { key: k, house } = await call(body);
   if (HERMES) {
-    try { HERMES.set("VILLAGE_KEY", k); } catch (e) { fail(e.message); }
-    try { HERMES.set("DIARY_KEY", ""); } catch { console.log("ℹ️ 옛 이름 DIARY_KEY 는 못 지웠어. 새 열쇠를 먼저 쓰니 그대로 둬도 돼"); }
+    try { HERMES.set("VILLAGE_KEY", k); } catch (e) { fail(`${e.message}\n  열쇠는 나왔는데 저장하지 못했어. 다시 돌려도 같은 열쇠는 안 나와. 집사에게 부탁해 줘: ${API}/settings/#key 「새로 발급」으로 새 열쇠를 받아서 ${ENV_FILE} 에 VILLAGE_KEY=<새 열쇠> 한 줄로 직접 넣기 (열쇠는 채팅에 보내지 않기)`); }
+    try { HERMES.set("DIARY_KEY", ""); } catch { console.log("ℹ️ 옛 이름 DIARY_KEY 는 못 지웠어. 새 열쇠는 저장됐어"); }
     console.log(`열쇠 저장 완료 → ${ENV_FILE} (VILLAGE_KEY) · 집: ${house}`);
     return;
   }

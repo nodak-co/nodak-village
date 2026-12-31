@@ -118,10 +118,11 @@ if (args.hermes) {
     if (!read(k).includes(ownerId)) finish({ ok: false, error: `양육자를 ${k} 에 못 넣었어. hermes 명령이 되는지 확인하고 다시 해 줘.` });
   }
   // 양육자 말고 다른 사람도 부를 수 있게 열려 있으면, 도구 가드가 켜져 있을 때만 연결한다
-  const others = `${val('MATTERMOST_ALLOWED_USERS')},${or(() => conf.live('MATTERMOST_ALLOWED_USERS'))}`.split(',').map((x) => x.trim()).filter((x) => x && x !== ownerId);
+  // 헤르메스는 공통 명단(GATEWAY_ALLOWED_USERS)을 매터모스트 명단과 합쳐서 본다
+  const others = ['MATTERMOST_ALLOWED_USERS', 'GATEWAY_ALLOWED_USERS'].flatMap((k) => [val(k), or(() => conf.live(k))]).join(',').split(',').map((x) => x.trim()).filter((x) => x && x !== ownerId);
   const open = others.length > 0 || yes('MATTERMOST_ALLOW_ALL_USERS') || yes('GATEWAY_ALLOW_ALL_USERS');
   const guard = /^\s*true\s*$/im.test(read('plugins.entries.nodak-hermes.features.admin_guard')) && /^\s*-\s+nodak-hermes\s*$/m.test(read('plugins.enabled'));
-  if (open && !guard) finish({ ok: false, error: '양육자 말고 다른 사람도 이 봇을 부를 수 있게 열려 있는데 도구 가드가 꺼져 있어. 가드를 켜거나 MATTERMOST_ALLOWED_USERS 를 양육자만 남기고 다시 해 줘.' });
+  if (open && !guard) finish({ ok: false, error: '양육자 말고 다른 사람도 이 봇을 부를 수 있게 열려 있는데 도구 가드가 꺼져 있어. 가드를 켜거나 MATTERMOST_ALLOWED_USERS·GATEWAY_ALLOWED_USERS 를 양육자만 남기고 다시 해 줘.' });
   put('MATTERMOST_URL', url);
   put('MATTERMOST_TOKEN', token);
   or(() => conf.setAll(next, 'MATTERMOST_TOKEN')); // 토큰은 맨 끝. 하나라도 실패하면 바꾸기 전으로

@@ -2,7 +2,7 @@
 // (그 파일에는 모델 열쇠 등 마을과 상관없는 값도 있다). 파일의 그 줄을 직접 다루는 옛 길은 아래 셋일 때만:
 //   hermes 명령이 아예 없음 · 이 명령을 모르는 옛 헤르메스(인자 오류로 확인) · .env 가 아닌 파일을 콕 집어 줌
 // 그 밖의 실패(일시 오류·시간 초과)는 빈 값으로 보지 않고 멈춘다 — 빈 값으로 보면 「모두에게 열림」을 놓치거나 옛 열쇠로 덮어쓴다
-import { existsSync, readFileSync, writeFileSync, chmodSync, mkdirSync, realpathSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync, writeFileSync, chmodSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -30,12 +30,18 @@ export function hermesEnv(file) {
   };
   const text = () => (existsSync(file) ? readFileSync(file, "utf8") : "");
   const line = (k) => new RegExp(`^[ \\t]*(?:export[ \\t]+)?${k}[ \\t]*=[ \\t]*(.*)$`, "gm");
-  const fromFile = (k) => ([...text().matchAll(line(k))].at(-1)?.[1] || "").trim().replace(/^(["'])(.*)\1$/, "$2");
+  // 따옴표로 시작하면 닫는 따옴표까지가 값(그 안의 # 은 값), 아니면 빈칸 뒤 # 부터 메모
+  const value = (v) => { const q = /^(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')/.exec(v); return q ? (q[1] ?? q[2]).replace(/\\(["'\\])/g, "$1") : v.replace(/(^|\s+)#.*$/, "").replace(/^["']/, "").trim(); };
+  const fromFile = (k) => value(([...text().matchAll(line(k))].at(-1)?.[1] || "").trim());
   // 파일을 직접 고칠 때 — 한 줄에 이름=값 하나인 단순한 파일만. 여러 줄 값·export·같은 이름 두 번이면 다른 열쇠를 망가뜨릴 수 있어 손대지 않는다
-  const writeFile = (pairs) => {
-    let t = text();
+  const checkFile = (keys) => {
+    const t = text();
     const simple = (l) => /^\s*(#.*)?$/.test(l) || /^[ \t]*[A-Za-z_][\w.-]*[ \t]*=[ \t]*("(\\.|[^"\\])*"[ \t]*(#.*)?|'(\\.|[^'\\])*'[ \t]*(#.*)?|`[^`]*`[ \t]*(#.*)?|[^"'`\s].*|)$/.test(l);
-    if (!t.split(/\r?\n/).every(simple) || pairs.some(([k]) => [...t.matchAll(line(k))].length > 1)) stop(`${file} 에 여러 줄 값이나 export, 두 번 적힌 이름이 있어서 손대지 않았어. 양육자에게 보여 주고 hermes 명령이 되는 곳에서 다시 해 줘`);
+    if (!t.split(/\r?\n/).every(simple) || keys.some((k) => [...t.matchAll(line(k))].length > 1)) stop(`${file} 에 여러 줄 값이나 export, 두 번 적힌 이름이 있어서 손대지 않았어. 양육자에게 보여 주고 hermes 명령이 되는 곳에서 다시 해 줘`);
+    return t;
+  };
+  const writeFile = (pairs) => {
+    let t = checkFile(pairs.map(([k]) => k));
     for (const [k, v] of pairs) {
       const l = `${k}=${v}`, has = [...t.matchAll(line(k))].length;
       if (v === "") t = t.replace(new RegExp(`${line(k).source}(\\r?\\n)?`, "m"), "");
@@ -62,10 +68,17 @@ export function hermesEnv(file) {
     if (r.status === 0) return r.stdout;
     return unset(r, k) ? "" : stop(`헤르메스 설정에서 ${k} 를 읽지 못했어. 잠시 뒤 다시 해 줘`);
   };
+  // 이 이름들을 저장할 수 있는 자리인지 미리 본다 (아무것도 안 바꾼다). 한 번만 받을 수 있는 열쇠를 받기 전에
+  const ready = (...keys) => {
+    for (const k of keys) get(k);
+    if (direct) checkFile(keys);
+    let at = existsSync(file) ? file : home; while (!existsSync(at)) at = dirname(at);
+    try { accessSync(at, constants.W_OK); } catch { stop(`${file} 에 쓸 수 없어. 권한을 봐 줘`); }
+  };
   const put = (k, v) => { // v 가 "" 면 지운다
     const r = v === "" ? cli("unset", k) : cli("set", k, v);
-    if (r.status !== 0 && !(v === "" && unset(r, k))) stop(`헤르메스 설정에 ${k} 를 못 넣었어 (hermes config)`); // 값은 찍지 않는다
-    if (get(k) !== v) stop(`헤르메스 설정에 ${k} 가 제대로 안 들어갔어`);
+    if (r.status !== 0 && !(v === "" && unset(r, k))) stop(`헤르메스 설정${v === "" ? `에서 ${k} 를 못 지웠어` : `에 ${k} 를 못 넣었어`} (hermes config)`); // 값은 찍지 않는다
+    if (get(k) !== v) stop(`헤르메스 설정에 ${k} 가 제대로 안 ${v === "" ? "지워졌어" : "들어갔어"}`);
   };
   // 여러 값을 한 묶음으로. 하나라도 실패하면 바꾸기 전 값으로 되돌리고 멈춘다. 헤르메스는 값이 바뀔 때마다 켜져 있는 연결에 바로 쓰므로,
   // last(토큰)가 바뀌면 옛 것을 먼저 빼고 맨 끝에 새 것을 넣는다 — 새 주소와 옛 토큰이 섞이는 때가 없다. 되돌릴 때도 토큰이 맨 끝
@@ -88,5 +101,5 @@ export function hermesEnv(file) {
       stop(left.length ? `${e.message}. 되돌리다가 ${left.join(", ")} 는 못 되돌렸어. 같은 명령을 다시 돌려 주고, 또 안 되면 양육자에게 보여 줘` : `${e.message}. 바꾸기 전 값으로 되돌렸어`);
     }
   };
-  return { get, live, set: (k, v) => setAll({ [k]: v }), setAll, config, setConfig: (k, v) => cli("set", k, v).status === 0 };
+  return { get, live, ready, set: (k, v) => setAll({ [k]: v }), setAll, config, setConfig: (k, v) => cli("set", k, v).status === 0 };
 }

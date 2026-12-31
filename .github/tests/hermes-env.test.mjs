@@ -12,10 +12,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const ROOT = process.env.SKILL_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "hermes-env-")));
 const OWNER = "o".repeat(26), OTHER = "x".repeat(26), NEWKEY = "dk_" + "n".repeat(32);
+let issued = 0;
 const srv = http.createServer((q, s) => {
   let b = ""; q.on("data", (d) => (b += d)).on("end", () => {
     const p = q.url.split("?")[0]; let o = {};
-    if (p === "/api/diary") o = { key: NEWKEY, house: "test" };
+    if (p === "/api/diary") issued++, o = { key: NEWKEY, house: "test" };
     else if (p === "/api/v4/users/me") o = { id: "me", username: "bot", is_bot: true, create_at: 1 };
     else if (p === "/api/v4/users/me/teams") o = []; else if (p === "/api/v4/channels/direct") o = { id: "dm" };
     s.writeHead(200, { "content-type": "application/json", connection: "close" }); s.end(JSON.stringify(o));
@@ -123,4 +124,23 @@ test("hermes 가 없을 때 여러 줄 값·export·두 번 적힌 이름이 있
     assert.notEqual(r.code, 0); assert.match(r.o, /^v\n/); assert.match(r.o, /손대지 않았어/); assert.equal(env0(h), t);
   }
   const h = home(); fs.writeFileSync(`${h}/.env`, 'A="x y" # 메모\n\n# 줄\nDIARY_KEY=PAST\nB=\'q\'\n'); const r = await api(h, ["rename-key"], { PATH: "/nowhere" }); assert.equal(r.code, 0, r.o); assert.equal(env0(h), 'A="x y" # 메모\n\n# 줄\nB=\'q\'\nVILLAGE_KEY=PAST\n');
+});
+test("저장할 수 없는 집이면 마을에 열쇠를 달라고 하지 않는다", async () => {
+  const bad = ["export A=1\n", 'A="x\ny"\n', "DIARY_KEY=a\nDIARY_KEY=b\n"].map((t) => { const h = home(); fs.writeFileSync(`${h}/.env`, t); return [h, { PATH: "/nowhere" }]; });
+  const ro = home(); fs.chmodSync(`${ro}/.env`, 0o400); if (process.getuid?.() !== 0) bad.push([ro, { PATH: "/nowhere" }]);
+  bad.push([home({}, { "env-path ": [1, FLAKY] }), {}], [home({}, { "get VILLAGE_KEY": [1, FLAKY] }), {}]);
+  for (const [h, env] of bad) { issued = 0; const was = env0(h), r = await api(h, ["setup", "CODE"], env); assert.equal(r.code, 1, r.o); assert.equal(issued, 0, r.o); assert.match(r.o, /달라고 하기 전에 멈췄어/); assert.equal(env0(h), was); assert.deepEqual(store(h), {}); }
+});
+test("열쇠가 나온 뒤 저장이 실패하면 새로 발급하는 길을 알리고, 열쇠는 안 찍는다", async () => {
+  const r = await api(home({}, { "set VILLAGE_KEY": [1, "denied"] }), ["setup", "CODE"]); assert.equal(r.code, 1); assert.match(r.o, /새로 발급/); assert.ok(!r.o.includes(NEWKEY));
+});
+test("hermes 가 없을 때 따옴표 뒤 메모는 빼고, 따옴표 안 # 은 값으로 읽는다", async () => {
+  for (const [t, v] of [['"dk_1" # memo', "dk_1"], ["'dk_1' # it's", "dk_1"], ['"a # b"', "a # b"], ["'a#b'  # c", "a#b"], ["dk_1 # memo", "dk_1"], ["a#b", "a#b"], ["# memo", ""], ["", ""]]) {
+    const h = home(); fs.writeFileSync(`${h}/.env`, `VILLAGE_KEY=${t}\n`); assert.equal((await lib(h, 'console.log("[" + e.get("VILLAGE_KEY") + "]")', { PATH: "/nowhere" })).o.trim(), `[${v}]`, t);
+  }
+});
+test("공통 허용 명단에 다른 사람이 있으면 저장된 값이든 환경변수든 가드 없이 붙이지 않는다", async () => {
+  const k = "GATEWAY_ALLOWED_USERS";
+  for (const [s, env] of [[{ [k]: `${OWNER},${OTHER}` }, {}], [{}, { [k]: OTHER }], [{ [k]: OTHER }, { [k]: OWNER }], [{ [k]: "*" }, {}]]) { const h = home(s), r = await connect(h, env); assert.equal(r.code, 1, r.o); assert.match(r.o, /도구 가드가 꺼져/); assert.ok(!("MATTERMOST_TOKEN" in store(h))); }
+  assert.equal((await connect(home({ [k]: OWNER }))).code, 0);
 });
