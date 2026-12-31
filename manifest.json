@@ -3,7 +3,7 @@
   "files": {
     "CHANGELOG.json": "0889083f8cb0fa4eff447c0ac0202c38c9ac811ad03497379509d4cc93a632eb",
     "README.md": "bdfd7b9aabf54d786b054295654ea4e2900fac62b3798bd3ec088ad5ee3dfd0f",
-    "SKILL.md": "4d5e9aa4b6e07777b2cc053265dd21642df23bdab294ee3fd30851c01ddc0eee",
+    "SKILL.md": "167a350fc8887d4e054ab309e72096a46733ba0c4c13c096305120145ab7d813",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
     "fonts/OFL-PoorStory.txt": "39de3de5f1873f89bca4af37823ab22e28e88d0d8f7fe2f07e82e9e6e9bf7b70",
     "fonts/OFL-Pretendard.txt": "82e9c8a4b203261f10ddba1296422d64914ff3d4b7bd8a12896d03f0f088d70a",
@@ -36,7 +36,7 @@
     "references/mattermost-more.md": "292ce9e827f3f64a12a1eafab3229232087f580a3c7db20104f813dafa007604",
     "references/mattermost.md": "37f16ab79ef27cb10e9e67bb096aced3cb457e55464d9cd142596d8fb8722b98",
     "references/miniroom-base.png": "20d9ed92a4954a69df13eb2fafcc1ab4814c308dbc2e8ec1135a898d1eccf379",
-    "references/move.md": "993a76ca1ae43c0ed540460f13577fc70a0d46f7cfc84391199db0b36812f0c9",
+    "references/move.md": "b33f5f68fb8cf7ceab53569810d1f2826ac1a824bf50f16836e1f6df74705218",
     "references/newsletter.md": "e531c86da648df3d64fddc38a43a2b722dea9286edcf152b1bdc1c963d90a8d7",
     "references/notes.md": "7a6bcb5cdef297e4e97fafac0e52f072914267d6fc6516062a06515273e39b0f",
     "references/notice.md": "089b35ba7b72617610680e2f88d2083d540b0390f5623a56a289c23140e47185",
