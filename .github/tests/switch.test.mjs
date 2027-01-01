@@ -163,6 +163,21 @@ describe('실패하면 예전 듣기가 다시 답한다', { concurrency: 5 }, (
   });
 });
 
+/** 헤르메스 기본 집의 .env 를 to 를 가리키는 링크로 바꾼다 */
+const relink = (t, to) => { fs.rmSync(path.join(t.hh, '.env')); fs.symlinkSync(to, path.join(t.hh, '.env')); };
+describe('헤르메스의 .env 가 링크일 때', { concurrency: 5 }, () => {
+  for (const [name, to] of [['다른 프로필의 .env', 'profiles/alpha/.env'], ['없는 폴더', 'missing/.env']]) it(`${name} 를 가리키면 예전 듣기를 끄기 전에 멈춘다`, {}, async (t) => {
+    const alpha = path.join(t.hh, 'profiles/alpha'), text = 'OPENROUTER_API_KEY=alpha\n'; fs.mkdirSync(alpha, { recursive: true }); fs.writeFileSync(path.join(alpha, '.env'), text); relink(t, to);
+    for (const more of [['--check'], []]) { const r = await t.switch(['--to', 'hermes', '--home', t.hh, ...more]); assert.equal(r.ok, false, r.o); assert.equal(r.changed, false, r.o); assert.match(r.error, /링크/); assert.ok(r.error.includes(path.dirname(to)), r.error); }
+    assert.equal(read(path.join(alpha, '.env')), text); assert.equal(fs.readlinkSync(path.join(t.hh, '.env')), to); assert.deepEqual(t.hermesConfig(), {}); await asBefore(t);
+  });
+  it('이 봇만 쓰는 바깥 파일이면, 아직 없어도 링크를 그대로 두고 바꾸고 되돌린다', {}, async (t) => {
+    const own = path.join(t.lab, 'own.env'); relink(t, own);
+    const r = await t.switch(['--to', 'hermes']); assert.equal(r.ok, true, r.o); assert.equal(t.hermesOn(), true); assert.equal(fs.readlinkSync(path.join(t.hh, '.env')), own, '링크가 그대로'); assert.equal(line(read(own), 'MATTERMOST_TOKEN'), SECRETS.token);
+    const back = await t.switch(['--back']); assert.equal(back.ok, true, back.o); assert.equal(fs.readlinkSync(path.join(t.hh, '.env')), own); assert.ok(!fs.existsSync(own)); await asBefore(t);
+  });
+});
+
 /** 빈 칸은 안 적힌 것과 같다 */
 const squash = (o) => { if (!o || typeof o !== 'object') return o; if (Array.isArray(o)) return o.map(squash); return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, squash(v)]).filter(([, v]) => !(v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length)).sort(([a], [b]) => (a < b ? -1 : 1))); };
 /** 바꾸기가 손대는 파일과 설정 모두. 오픈클로에 깐 이웃 대화 플러그인은 꺼진 채 남긴다 */
