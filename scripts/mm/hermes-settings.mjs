@@ -18,7 +18,7 @@ export function people(value) {
 
 /** 매터모스트 칸이 놓일 수 있는 자리 모두에서 그 이름으로 적힌 값들 (빈 값은 뺀다). group_allowed_chats 에 적힌 채널은 헤르메스가 명단을 안 보고 모두 들이고, token·url 은 .env 보다 먼저 쓴다 */
 export function mattermostSettings(get, home) {
-  const blocks = ['mattermost', 'platforms.mattermost', 'gateway.mattermost', 'gateway.platforms.mattermost'].map((k) => JSON.parse(get(k, '--json') || '{}'));
+  const blocks = ['mattermost', 'platforms.mattermost', 'gateway.mattermost', 'gateway.platforms.mattermost'].map((k) => JSON.parse(get(k, '--json', '--raw') || '{}')); // --raw 가 없으면 헤르메스가 토큰을 가려서 줘 같은 토큰도 달라 보인다. 원문은 비교에만 쓰고 화면에 내지 않는다
   let old = '{}'; try { old = fs.readFileSync(path.join(home, 'gateway.json'), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   blocks.push(JSON.parse(old || '{}').platforms?.mattermost);
   return (k) => blocks.flatMap((b) => [b?.[k], b?.extra?.[k]]).flat().filter((v) => v !== undefined && v !== null && String(v).trim() && String(v).trim() !== '[]');

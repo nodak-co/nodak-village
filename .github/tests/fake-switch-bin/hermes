@@ -7,7 +7,9 @@ const home = process.env.HERMES_HOME, at = (f) => path.join(home, f), text = (f)
 const no = (m) => { console.error(m); process.exit(1); };
 const argv = process.argv.slice(2);
 if (argv.shift() !== '--profile' || argv.shift() !== (path.basename(path.dirname(home)) === 'profiles' ? path.basename(home) : 'default')) no('이 집의 프로필을 안 짚음');
-const raw = argv[2] === '--raw' && argv.splice(2, 1);
+const rawAt = argv.indexOf('--raw'), raw = rawAt > 0 && argv.splice(rawAt, 1);
+/** 진짜처럼 --raw 가 없으면 묶음 안에 든 토큰도 가린다 */
+const shown = (key, value) => (!raw && key.split('.').at(-1) === 'token' && typeof value === 'string' && value ? (value.length < 12 ? '***' : `${value.slice(0, 4)}...${value.slice(-4)}`) : value);
 const [a, b, k, v] = argv, mode = text('mode').trim(), config = JSON.parse(text('config.json') || '{}');
 const put = () => fs.writeFileSync(at('config.json'), JSON.stringify(config));
 fs.appendFileSync(at('calls'), `${process.argv.slice(2).join(' ')}\n`);
@@ -29,7 +31,7 @@ else if (a === 'config' && /^[A-Z_]+$/.test(k ?? '')) {
   if (b === 'set') putEnv(`${k}=${/\s/.test(v) ? JSON.stringify(v) : v}`);
   else if (now === undefined) no(`Config key not set: ${k}`);
   else if (b === 'get') console.log(raw ? now : 'ab...cd'); else putEnv('');
-} else if (a === 'config' && b === 'get') { if (mode === 'broken') no('bad interpreter'); config[k] ??= section(k); if (config[k] === undefined) no(`Config key not set: ${k}`); console.log(typeof config[k] === 'string' ? config[k] : JSON.stringify(config[k])); }
+} else if (a === 'config' && b === 'get') { if (mode === 'broken') no('bad interpreter'); config[k] ??= section(k); if (config[k] === undefined) no(`Config key not set: ${k}`); const value = shown(k, config[k]); console.log(typeof value === 'string' ? value : JSON.stringify(value, shown)); }
 else if (a === 'config' && b === 'set') { if (mode === 'unset') no('cannot write'); config[k] = JSON.parse(v); put(); }
 else if (a === 'config' && b === 'unset') { delete config[k]; put(); }
 else if (a === 'gateway' && b === 'restart') {

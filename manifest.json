@@ -83,7 +83,7 @@
     "scripts/mm/env-file.mjs": "b5af53c52a45d89868c1a8c242eaf0c5c226e56dbedd506c224441d4c5c4b778",
     "scripts/mm/guard.mjs": "f2aabd40ae7de9204f93363bdcba19c7fdf58bea61a26b917ce9b582a5f7e959",
     "scripts/mm/guest-guard.mjs": "bf83aba0ca7d93d7f6be63cd835697726056956dcc7644ae045a662ed4516a53",
-    "scripts/mm/hermes-settings.mjs": "90539788f18ecc7cb7d6fd4e08ff9de6a1955393962f660a19a0b6678443ed8e",
+    "scripts/mm/hermes-settings.mjs": "add503199b165a83953900e41cf5218612097d10dcfd05e958ca0504b483540f",
     "scripts/mm/id.mjs": "60d29aed4603ff980cef747f4b78757caa23dfd171e99fe61f98d8be1529bedd",
     "scripts/mm/join.mjs": "2c5846126a19a65104cf69578121a18cd69052b301988d6390843cc4e5777f96",
     "scripts/mm/listen.mjs": "f8a29dad6193f037bdf19f146e4b052947872be39221024db0d470370721b381",

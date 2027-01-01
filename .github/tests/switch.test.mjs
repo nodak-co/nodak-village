@@ -380,8 +380,11 @@ describe('connect.mjs --hermes 는 헤르메스가 읽은 값으로 본다', { c
     assert.ok(t.auths().some((x) => x.includes(SECRETS.token)), '새 토큰은 물어봤어야 기록이 맞다'); assert.deepEqual(sentOld(t), []);
     const ok = await hook(t, '--replace'); assert.equal(ok.ok, true, ok.o); assert.equal(line(t.hermesEnv(), 'MATTERMOST_TOKEN'), SECRETS.token); assert.deepEqual(sentOld(t), []);
   });
+  for (const spot of ['platforms.mattermost.token', 'mattermost.extra.token']) it(`config.yaml에 이 봇의 같은 토큰이 있으면 그대로 붙이고, 그 토큰은 화면에 안 나온다(${spot})`, { start: 'none', hermes: { config: { [spot]: SECRETS.token } } }, async (t) => {
+    const r = await hook(t); assert.equal(r.ok, true, r.o); assert.equal(line(t.hermesEnv(), 'MATTERMOST_TOKEN'), SECRETS.token); assert.equal(t.hermesConfig()[spot], SECRETS.token); assert.ok(!r.o.includes(SECRETS.token));
+  });
   it('config.yaml에만 다른 봇의 토큰이 있으면 DM 전에 멈춘다', { start: 'none', hermes: { config: { 'platforms.mattermost.token': 'X-OTHER' } } }, async (t) => {
-    const was = [t.hermesEnv(), JSON.stringify(t.hermesConfig())], r = await t.node('connect.mjs', ['--env', './.env', '--hermes', path.join(t.hh, '.env')]); assert.equal(r.ok, false, r.o); assert.match(r.error, /config\.yaml.*다른 봇/); assert.deepEqual([t.hermesEnv(), JSON.stringify(t.hermesConfig())], was); assert.deepEqual(t.writes(), []); assert.deepEqual(t.posted(), []);
+    const was = [t.hermesEnv(), JSON.stringify(t.hermesConfig())], r = await t.node('connect.mjs', ['--env', './.env', '--hermes', path.join(t.hh, '.env')]); assert.equal(r.ok, false, r.o); assert.match(r.error, /config\.yaml.*다른 봇/); assert.ok(!r.o.includes('X-OTHER')); assert.deepEqual([t.hermesEnv(), JSON.stringify(t.hermesConfig())], was); assert.deepEqual(t.writes(), []); assert.deepEqual(t.posted(), []);
   });
   for (const k of ['MATTERMOST_ALLOWED_USERS', 'GATEWAY_ALLOWED_USERS']) for (const [v, why] of [[`["${FRIEND}"]`, /도구 가드가 꺼져/], [`["${OWNER}","${FRIEND}"]`, /도구 가드가 꺼져/], ['["*"]', /도구 가드가 꺼져/], ['[friend', /명단을 읽을 수 없어/], ['[["*"]]', /명단을 읽을 수 없어/]])
     it(`배열로 적힌 명단도 헤르메스처럼 읽는다(${k}=${v})`, { start: 'none', hermes: { env: `${k}=${v}\n` } }, async (t) => {
