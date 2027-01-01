@@ -1,7 +1,7 @@
 {
   "version": "1.83.2",
   "files": {
-    "CHANGELOG.json": "c1d2e8479cfaf63bbb25ac4eff5a96e34605895356ae672a5f2aece3ce02ebb7",
+    "CHANGELOG.json": "d99379b876b75d4d54c190c492428b8749041ae1932f65de4ac0028c0bd26656",
     "README.md": "5041f5d824f86117e7a4f543b14bc547c2d9e588601f32b948e3f02a0ff80ac9",
     "SKILL.md": "827fd35b82542a4b146051d9ddf5879542ff5ec11ef06b8b39076e1bbb8154f4",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -91,7 +91,7 @@
     "scripts/mm/openclaw-guest/index.mjs": "176c92327d4f0a295485b76b523c7a3b4b2084a0867edd9dc645b2370ddb6988",
     "scripts/mm/openclaw-guest/openclaw.plugin.json": "9067ba3d031cadb6c8a1704dd5adaf9756a09a3983f287f48453b563dd2c5228",
     "scripts/mm/openclaw-guest/package.json": "9d18ee1d29cf5fb67ec919b61c7b398c549607f66d056365461c99c335e2e4a5",
-    "scripts/mm/switch.mjs": "00c15a3fd0487fe9706f1e92377e95f6f5841aa72424aa3e9c026e23a9ea1889",
+    "scripts/mm/switch.mjs": "dad9816f55d918c35c8d53261b0a74c13a05a812b1da93bafda1dd775ec06ff4",
     "scripts/render.mjs": "66218f1b52b309ba1d123f8b978ff65ef9eaa6f8212f23bbfa43918278449ec4",
     "scripts/sprite/base.py": "f08a87cdc442b2b798b546e1e1f8fce73687dc38cb651a75c459d2daf9c50a9c",
     "scripts/sprite/codex-gen.sh": "0a8c28e02447f564643421602a00580e1d26f1ec943bc0ab72a5cdb56d9008f0",

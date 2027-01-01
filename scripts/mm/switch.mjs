@@ -253,7 +253,10 @@ const hermes = {
     const home = hermesHome(), h = hermesAt(home), profiles = profilesOf(home);
     if (!fs.existsSync(home)) stop(`${home} 가 없어. 헤르메스를 한 번 켜서 설정을 마친 뒤 다시 해 줘.`);
     if (!args.home && !process.env.HERMES_HOME && profiles.length) stop(`헤르메스 봇이 여럿이야. 어느 봇으로 바꿀지 양육자에게 묻고 --home 으로 알려 줘: ${[home, ...profiles].join(', ')}.`);
-    try { ownEnv(h.file); } catch (e) { stop(`${e.message}.`); }
+    let end; try { end = ownEnv(h.file); } catch (e) { stop(`${e.message}.`); }
+    // writeEnv 는 실제 파일 옆에 새 파일을 만들어 바꿔치기한다. 그게 안 되면 되돌리기도 안 되어 예전 듣기가 꺼진 채 남는다. 파일이 읽기만 되는 것은 괜찮다
+    if (fs.statSync(end, { throwIfNoEntry: false })?.isFile() === false) stop(`${h.file} 이 가리키는 ${end} 는 파일이 아니라서 저장할 수 없어. 링크를 지우거나 고쳐 줘.`);
+    try { fs.accessSync(path.dirname(end), fs.constants.W_OK); } catch { stop(`${path.dirname(end)} 에 쓸 수 없어서 ${h.file} 을 고칠 수 없어. 권한을 봐 줘.`); }
     let written, admin; try { written = mattermostSettings(h.get, home); admin = Object.fromEntries(ADMIN.map((k) => [k, h.get(k, '--json')])); } catch { stop('헤르메스 설정을 못 읽었어. 이 컴퓨터에서 hermes config get model 이 되는지 봐 줘.'); }
     const text = readEnv(h.file, 'MATTERMOST_\\w+|GATEWAY_ALLOW\\w+'), val = (k) => valueIn(text, k), theirs = val('MATTERMOST_TOKEN');
     if (theirs === token) stop('이 헤르메스에는 이미 이 봇의 매터모스트 토큰이 있어. 예전 듣기와 같이 답하고 있을 수 있어. 양육자에게 보여 주고, 헤르메스의 .env 에서 MATTERMOST_TOKEN 줄을 빼고 헤르메스를 다시 켠 뒤 다시 해 줘.');
