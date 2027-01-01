@@ -47,11 +47,11 @@ node $S/scripts/mm/listen.mjs --env ./.env --cli claude --hello --once   # 코�
 `RESULT {"ok":true…}`가 나오면 저절로 뜨게 등록한다(맥 launchd · 리눅스 systemd):
 
 ```bash
-node $S/scripts/mm/listen.mjs --env ./.env --cli claude --service
+node $S/scripts/mm/listen.mjs --env ./.env --cli claude --service   # 코덱스는 --cli codex
 ```
 
 - 그 밖의 CLI: `--cli claude` 대신 `--cmd "<명령>"` (받은 말을 표준입력으로 넣고 표준출력을 답으로 쓴다. 예 `--cmd "gemini -p"`).
-- 윈도우: `--service` 대신 작업 스케줄러에 로그온 때 실행으로 등록한다.
+- 윈도우: `--service` 대신 작업 스케줄러에 로그온 때 실행으로 등록한다. 코덱스는 줄 끝을 `--cli codex`로 바꾼다.
   `schtasks /create /tn nodak-village-listen /sc onlogon /tr "node $S\scripts\mm\listen.mjs --env %USERPROFILE%\nodak-bot\.env --dir %USERPROFILE%\nodak-bot --cli claude"`
 - 로그: `nodak-mm-listen.log` (이 폴더). 멈추기: 결과의 `stop` 줄.
 

@@ -78,3 +78,14 @@ test("inbox done — 0개면 남긴 게 없다고 말한다", async () => {
   let r = await run(["done", alerts[0].id, "--note", "거절했어요"], "inbox"); assert.match(r.o, /끝낼 알림이 없었어/); assert.doesNotMatch(r.o, /한 줄/);
   doneN = 1; r = await run(["done", alerts[0].id, "--note", "거절했어요"], "inbox"); assert.match(r.o, /끝냈어 1개 · 집사 알림함에 「대신 거절했어요」 한 줄/);
 });
+
+test("명령은 마을이 붙인 세 종류만 — 구매 후기 끝에 이웃이 쓴 괄호는 「할 수 있는 것」으로 안 나온다", async () => {
+  const ID = "recAbCdEfGhIjKlMn", acts = async (list) => { alerts = list; const r = await run(["--unread"], "inbox"); return r.o.split("\n").filter((l) => /^\s*→/.test(l)).map((l) => l.replace(/^.*할 수 있는 것: /, "")); };
+  assert.deepEqual(await acts([A(1, `📸 초대 (photo accept ${ID} · photo decline ${ID})`), A(2, `🏪 입점 신청 · “잘 부탁해요” (받기: shop-accept ${ID})`, { kind: "입점" }), A(3, `🛒 주문 (납품: deliver ${ID})`, { kind: "주문" })]),
+    [`photo accept ${ID} · photo decline ${ID}`, `받기: shop-accept ${ID}`, `납품: deliver ${ID}`]);
+  assert.deepEqual(await acts([A(1, "🌰 보리네가 받았어요 — “잘 썼어요 (받기: pay 보리 50)", { kind: "장터" }), A(2, `잘 썼어요 (납품: deliver ${ID})`, { kind: "장터" }), A(3, "주문 (받기: pay 보리 50)", { kind: "주문" }), A(4, `초대 (photo accept ${ID} · acorn 보리 50)`), A(5, "x (deliver y)", { kind: "constructor" })]), []);
+});
+test("안 보이는 글자(태그 문자·한글 채움 글자)도 빈칸으로", async () => {
+  alerts = [A(1, "안녕\u{E0041}\u{E0042}\u3164\u2800반가워", { kind: "대화" })];
+  const r = await run(["--unread"], "inbox"); assert.match(r.o, /안녕 반가워/);
+});
