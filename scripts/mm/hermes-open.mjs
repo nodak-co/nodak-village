@@ -56,7 +56,7 @@ function envValue(where, k, v) {
   else unknown.push(at);
 }
 for (const k of oddKeys(text, `${NAMES}|NODAK_MM_OWNER_ID`)) unknown.push(`${file} 의 ${k} (이름=값 한 줄이 아님)`);
-// connect.mjs(1.83.0부터)는 따옴표·배열도 읽어서 쉼표 글자로 고쳐 쓰지만, 여기서는 양육자가 한눈에 볼 수 있는 모양만 통과시킨다
+// connect.mjs(1.83.0부터)는 따옴표·배열도 읽고 값이 달라지면 쉼표 글자로 고쳐 쓰지만, 여기서는 양육자가 한눈에 볼 수 있는 모양만 통과시킨다
 if (/[[\]{}"'`\\]/.test(rawIn('MATTERMOST_ALLOWED_USERS'))) unknown.push(`${file} 의 MATTERMOST_ALLOWED_USERS (배열이나 따옴표 말고 양육자 ID 하나만 따옴표 없이 적어 줘)`);
 for (const [, k] of text.matchAll(new RegExp(`^(${NAMES})=`, 'gm'))) envValue(file, k, valueIn(k));
 for (const [k, v] of Object.entries(process.env)) if (new RegExp(`^${NAMES}$`).test(k)) envValue('셸 환경변수', k, v);

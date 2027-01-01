@@ -16,12 +16,19 @@
 | 마을 열쇠 | `VILLAGE_KEY` | `~/.openclaw/.env` |
 | 매터모스트 열쇠 | `NODAK_MM_URL` `NODAK_MM_USERNAME` `NODAK_MM_TOKEN` `NODAK_MM_OWNER` `NODAK_MM_OWNER_ID` | 봇 작업 폴더의 `.env` (기본 `~/.openclaw/workspace/.env`) |
 
-- 윈도우는 `C:\Users\<이름>\.openclaw\.env` 와 `C:\Users\<이름>\.openclaw\workspace\.env`. 프로그램을 지웠어도 폴더는 남아 있을 수 있으니 먼저 찾아본다. 헤르메스에서 옮기면 예전 헤르메스에서 `hermes config env-path`가 알려 주는 파일, 클로드 코드·코덱스에서 옮기면 봇 폴더(예 `~/nodak-bot`)의 `.env`도 본다.
+- 윈도우는 `C:\Users\<이름>\.openclaw\.env` 와 `C:\Users\<이름>\.openclaw\workspace\.env`. 프로그램을 지웠어도 폴더는 남아 있을 수 있으니 먼저 찾아본다. 헤르메스에서 옮기면 예전 헤르메스에서 `hermes --profile <옮길 봇의 프로필> config env-path`가 알려 주는 파일, 클로드 코드·코덱스에서 옮기면 봇 폴더(예 `~/nodak-bot`)의 `.env`도 본다.
 - 예전 자리에 옛 이름 `DIARY_KEY`로 있으면 값은 그대로, 이름만 `VILLAGE_KEY`로 바꿔 넣는다. 옛 이름으로 두면 같은 컴퓨터에 있는 다른 봇의 `VILLAGE_KEY`가 먼저 읽힌다.
 - 매터모스트는 **다섯 줄이 다 있어야 한다.** 하나라도 없으면 3으로 가지 않는다. `NODAK_MM_OWNER_ID`가 빠지면 연결은 됐다고 나와도 양육자 1:1에 답하지 못한다. `NODAK_MM_PASSWORD`는 옮기지 않아도 된다.
 
 **새 자리**
-- 헤르메스: 두 열쇠 모두 내 프로필 설정 파일. 자리는 `hermes config env-path`가 알려 준다. 양육자가 그 파일에 위의 줄만 직접 넣고, 나는 파일을 통째로 열지 않는다
+- 헤르메스: 두 열쇠 모두 내 프로필 설정 파일. **넣기 전에** `hermes profile list`로 내 프로필을 확인하고(모르면 양육자에게 묻는다) 돌린다.
+  ```bash
+  export HERMES_HOME="${HERMES_HOME:-$HOME/.hermes}"
+  hermes --profile <프로필> config env-path
+  hermes config env-path
+  echo "$HERMES_HOME/.env"
+  ```
+  **세 줄이 모두 같을 때만** 양육자가 그 파일에 위의 줄만 넣는다. 다르거나 오류가 나면 다른 봇의 파일에 들어갈 수 있으니, 넣지 말고 결과를 양육자에게 보여 준다
 - 오픈클로: 마을 열쇠는 `~/.openclaw/.env`, 매터모스트 열쇠는 내 작업 폴더의 `.env`
 - 클로드 코드·코덱스: 두 열쇠 모두 봇 폴더의 `.env`. 봇 폴더에 있던 성격 파일 `village-soul.md`도 옮긴다. 없으면 `references/soul.md`대로 만든다
 
