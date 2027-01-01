@@ -235,6 +235,80 @@ test("헤르메스가 새 주소를 거절하면 봇의 .env 도 그대로고 �
   const old = `${URL_}/old`, h = home({ MATTERMOST_URL: old }, { "set MATTERMOST_URL": [1, "denied"] }), was = `NODAK_MM_URL=${old}\nNODAK_MM_TOKEN=tok`; fs.mkdirSync(`${h}-bot`); fs.writeFileSync(`${h}-bot/.env`, was);
   const r = await node(h, [path.join(ROOT, "scripts/mm/move.mjs"), "--env", `${h}-bot/.env`, "--url", URL_, "--hermes"]); assert.equal(r.code, 1, r.o); assert.match(r.o, /MATTERMOST_URL 를 못 넣었어/); assert.equal(fs.readFileSync(`${h}-bot/.env`, "utf8"), was); assert.deepEqual(fs.readdirSync(`${h}-bot`), [".env"]); assert.equal(store(h).MATTERMOST_URL, old);
 });
+// ── 주소 바꾸기 도중 쓰기가 끊길 때 ── 디스크를 채우지 않고, 정한 파일에 쓰는 처음 몇 번만 앞 절반을 쓰고 ENOSPC 를 낸다
+fs.writeFileSync(`${T}/cut.mjs`, `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
+const { writes = {}, copies = [], kill } = JSON.parse(process.env.CUT || "{}"), write = fs.writeFileSync, copy = fs.copyFileSync;
+const cut = (p, d, o) => { const b = Buffer.from(d); write(p, b.subarray(0, b.length >> 1), o); if (kill) process.kill(process.pid, "SIGKILL"); throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" }); };
+fs.writeFileSync = (p, d, o) => (writes[p]-- > 0 ? cut(p, d, o) : write(p, d, o));
+fs.copyFileSync = (a, b, m) => (copies.includes(a) ? cut(b, fs.readFileSync(a), { mode: fs.statSync(a).mode }) : copy(a, b, m));
+syncBuiltinESMExports();`);
+const OLDURL = `${URL_}/old`, BOT = `# 봇\nNODAK_MM_URL=${OLDURL}\nNODAK_MM_TOKEN=tok\nVILLAGE_KEY=dk_bot\nLAST=끝`, HENV = `MODEL_KEY=secret\nMATTERMOST_URL=${OLDURL}\nLAST=끝\n`;
+/** 봇의 .env 는 다른 폴더의 파일을 가리키는 링크(0600). cut(bot, hermes) 가 끊을 자리를 정한다 */
+const broken = async (h, cut, env = {}) => {
+  const dir = `${h}-bot`, bot = `${dir}/.env`, end = `${h}-real/bot.env`;
+  if (!fs.existsSync(dir)) { fs.mkdirSync(dir); fs.mkdirSync(`${h}-real`); fs.writeFileSync(end, BOT, { mode: 0o600 }); fs.symlinkSync(end, bot); }
+  const r = await node(h, ["--import", pathToFileURL(`${T}/cut.mjs`).href, path.join(ROOT, "scripts/mm/move.mjs"), "--env", bot, "--url", URL_, "--hermes"], { CUT: JSON.stringify(cut(bot, `${h}/.env`)), ...env });
+  assert.ok(isLink(bot)); assert.equal(fs.statSync(end).mode & 0o777, 0o600); assert.deepEqual(fs.readdirSync(`${h}-real`), ["bot.env"]); assert.ok(!r.o.includes("dk_bot") && !r.o.includes("secret"));
+  const left = fs.readdirSync(dir).filter((f) => f !== ".env").map((f) => `${dir}/${f}`);
+  for (const f of left) assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+  return { ...r, bot, left, now: fs.readFileSync(bot, "utf8"), result: JSON.parse((/^RESULT (.*)$/m.exec(r.o) || [])[1] || "null") };
+};
+const intact = (r) => { assert.equal(r.code, 1, r.o); assert.equal(r.now, BOT); assert.deepEqual(r.left, []); assert.equal(r.result.envBackup, undefined); };
+/** 되돌리지 못했으면 원래 내용이 백업에 온전히 있고, 그 위치를 알린다 */
+const rescued = (r) => { assert.equal(r.code, 1, r.o); assert.notEqual(r.now, BOT); assert.equal(r.left.length, 1, "백업이 남아야 한다"); assert.equal(fs.readFileSync(r.left[0], "utf8"), BOT); assert.equal(r.result.envBackup, r.left[0]); assert.ok(r.result.error.includes(r.left[0])); };
+for (const [mode, path_] of Object.entries(BOTH)) {
+  test(`봇의 .env 를 쓰다 끊기면 원래 내용으로 되돌리고, 못 되돌리면 백업을 남긴다 (${mode})`, async () => {
+    for (const [times, check] of [[1, intact], [2, rescued]]) {
+      const h = home(); fs.writeFileSync(`${h}/.env`, HENV); const r = await broken(h, (bot) => ({ writes: { [bot]: times } }), path_);
+      check(r); assert.equal(env0(h), HENV); assert.match(r.result.error, /헤르메스 주소는 바꾸기 전 그대로/); assert.ok(r.result.error.includes(OLDURL));
+    }
+  });
+  test(`백업을 만들다 끊기면 아무것도 안 바꾸고 조각도 안 남긴다 (${mode})`, async () => {
+    const h = home(); fs.writeFileSync(`${h}/.env`, HENV); const r = await broken(h, (bot) => ({ copies: [bot] }), path_); intact(r); assert.equal(env0(h), HENV); assert.match(r.result.error, /아무것도 안 바꿨어/);
+  });
+}
+test("헤르메스 주소까지 못 되돌려도 봇의 .env 내용은 남고, 지금 주소를 사실대로 말한다", async () => {
+  for (const [times, check] of [[1, intact], [2, rescued]]) {
+    const h = home({ MATTERMOST_URL: OLDURL }, { "set MATTERMOST_URL": [2, "denied"] }), r = await broken(h, (bot) => ({ writes: { [bot]: times } }));
+    check(r); assert.equal(store(h).MATTERMOST_URL, URL_); assert.ok(r.result.error.includes(`헤르메스 주소는 새 주소(${URL_})로 남았어`), r.result.error); assert.ok(!/되돌렸어/.test(r.result.error), r.result.error);
+  }
+});
+test("헤르메스에 넣은 뒤 확인에서 실패하면 정말 되돌려졌는지 다시 읽어서 말한다", async () => {
+  // 주소 조회: 1 사전 확인 · 2 바꾸기 전 값 · 3 묶음의 옛 값 · 4 넣은 것 확인(실패). 넣기: 1 새 주소 · 2 되돌리기
+  for (const [more, now, says] of [[{}, OLDURL, `헤르메스 주소는 바꾸기 전 그대로(${OLDURL})`], [{ "set MATTERMOST_URL": [2, "denied"] }, URL_, `헤르메스 주소는 새 주소(${URL_})로 남았어`]]) {
+    const h = home({ MATTERMOST_URL: OLDURL }, { "get MATTERMOST_URL": [4, FLAKY], ...more }), r = await broken(h, () => ({}));
+    intact(r); assert.equal(store(h).MATTERMOST_URL, now); assert.ok(r.result.error.includes(says), r.result.error);
+  }
+});
+test("hermes 가 없을 때 헤르메스 .env 를 쓰다 끊겨도 그 안의 다른 열쇠를 잃지 않는다", async () => {
+  for (const times of [1, 2]) {
+    const h = home(); fs.writeFileSync(`${h}/.env`, HENV, { mode: 0o600 }); const was = fs.readdirSync(h), r = await broken(h, (_, hermes) => ({ writes: { [hermes]: times } }), { PATH: "/nowhere" }); intact(r);
+    const left = fs.readdirSync(h).filter((f) => !was.includes(f)).map((f) => `${h}/${f}`);
+    if (times === 1) { assert.equal(env0(h), HENV); assert.deepEqual(left, []); }
+    else { assert.equal(left.length, 1); assert.equal(fs.readFileSync(left[0], "utf8"), HENV); assert.equal(fs.statSync(left[0]).mode & 0o777, 0o600); assert.ok(r.result.error.includes(left[0]), r.result.error); }
+  }
+});
+test("봇의 .env 를 쓰다 프로그램이 죽어도 백업이 남고, 다시 돌리면 그 위치를 알린다", async () => {
+  const h = home({ MATTERMOST_URL: OLDURL }), r = await broken(h, (bot) => ({ writes: { [bot]: 1 }, kill: true }));
+  assert.notEqual(r.code, 0); assert.equal(r.left.length, 1); assert.equal(fs.readFileSync(r.left[0], "utf8"), BOT);
+  const again = await broken(h, () => ({})); assert.equal(again.code, 1); assert.ok(again.result.error.includes(r.left[0]), again.o);
+  fs.copyFileSync(r.left[0], r.bot); assert.equal((await broken(h, () => ({}))).code, 0); assert.equal(store(h).MATTERMOST_URL, URL_);
+});
+test("오픈클로 봇의 주소 바꾸기는 전과 같다 — 되면 두 주소가 바뀌고, 검증에 실패하면 오픈클로 설정만 되돌린다", async () => {
+  for (const ok of [true, false]) {
+    const h = home(), dir = `${h}-bot`, cfg = `${h}/openclaw.json`, before = JSON.stringify({ village: { baseUrl: OLDURL }, work: { baseUrl: "https://work.example" } }); fs.mkdirSync(dir); fs.mkdirSync(`${h}/bin`); fs.writeFileSync(cfg, before); fs.writeFileSync(`${h}-own.env`, BOT, { mode: 0o600 }); fs.symlinkSync(`${h}-own.env`, `${dir}/.env`);
+    fs.writeFileSync(`${h}/bin/openclaw`, `#!${process.execPath}
+const fs = require("fs"), a = process.argv.slice(2).join(" "), f = ${JSON.stringify(cfg)}, all = JSON.parse(fs.readFileSync(f));
+if (a === "config file") console.log(f);
+else if (a.startsWith("config get")) console.log(JSON.stringify(all));
+else if (a.startsWith("config patch")) { const p = JSON.parse(fs.readFileSync(0)).channels.mattermost.accounts; if (!a.includes("--dry-run")) { for (const k in p) Object.assign(all[k], p[k]); fs.writeFileSync(f, JSON.stringify(all)); if (${!ok}) { console.error("invalid"); process.exit(1); } } }
+else console.log("Mattermost village connected");`, { mode: 0o755 });
+    fs.writeFileSync(`${T}/now.mjs`, "const t = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => t(f, ms === 15000 ? 0 : ms, ...a);");
+    const r = await node(h, ["--import", pathToFileURL(`${T}/now.mjs`).href, path.join(ROOT, "scripts/mm/move.mjs"), "--env", `${dir}/.env`, "--url", URL_], { PATH: `${h}/bin:/usr/bin:/bin` }), result = JSON.parse(/^RESULT (.*)$/m.exec(r.o)[1]);
+    assert.equal(r.code, ok ? 0 : 1, r.o); assert.equal(fs.readFileSync(`${h}-own.env`, "utf8"), BOT.replace(OLDURL, URL_)); assert.ok(isLink(`${dir}/.env`)); assert.equal(fs.statSync(`${h}-own.env`).mode & 0o777, 0o600);
+    assert.equal(fs.readFileSync(result.envBackup, "utf8"), BOT); assert.equal(fs.statSync(result.envBackup).mode & 0o777, 0o600); assert.equal(fs.readFileSync(cfg, "utf8"), ok ? before.replace(OLDURL, URL_) : before);
+  }
+});
 test("매터모스트 연결도 링크가 다른 봇의 .env 면 설정을 하나도 안 바꾼다", async () => {
   const { h, alpha } = pair(); fs.symlinkSync("profiles/alpha/.env", `${h}/.env`);
   const r = await connect(h, BOTH["명령 있음"]); assert.equal(r.code, 1, r.o); assert.match(r.o, /다른 헤르메스 봇/); assert.equal(env0(alpha), ALPHA); assert.ok(!fs.existsSync(`${h}/config.json`)); assert.ok(!r.o.includes("newtoken"));
