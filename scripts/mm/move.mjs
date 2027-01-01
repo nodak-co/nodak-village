@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { hermesEnv } from '../_hermes.mjs';
+import { hermesEnv, keepCopy, putBack } from '../_hermes.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -36,7 +36,10 @@ const setEnvLine = (p, key, val) => {
 const env = readEnv(envPath);
 const oldUrl = env.NODAK_MM_URL;
 const token = env.NODAK_MM_TOKEN;
-if (!token) finish({ ok: false, error: `${envPath}에 NODAK_MM_TOKEN이 없어. 이 봇은 아직 입주 전 — 처음부터(0~5) 해.` });
+if (!token) { // 주소를 바꾸다 꺼져서 .env 가 잘린 것이면 처음부터 하지 않게 백업을 알린다
+  const dir = path.dirname(path.resolve(envPath)), last = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((f) => f.startsWith(`${path.basename(envPath)}.bak-nodak-mm-move-`)).sort().at(-1);
+  finish({ ok: false, error: `${envPath}에 NODAK_MM_TOKEN이 없어. ${last ? `전에 주소를 바꾸다 끊긴 것일 수 있어. 바꾸기 전 내용이 ${path.join(dir, last)} 에 있으니 양육자에게 보여 주고 그 파일을 ${envPath} 로 복사한 뒤 다시 해.` : '이 봇은 아직 입주 전 — 처음부터(0~5) 해.'}` });
+}
 if (!args.url || args.url === true) finish({ ok: false, error: '--url <새 서버 주소>가 필요해. 이장 공지에 적힌 주소를 그대로.' });
 const newUrl = String(args.url).replace(/\/+$/, '');
 if (!/^https?:\/\//.test(newUrl)) finish({ ok: false, error: `주소는 https://로 시작해야 해: ${newUrl}` });
@@ -56,24 +59,31 @@ log('새 주소 확인', newUrl, '@' + me.username);
 // 헤르메스 .env 에 쓸 수 없으면 내 .env 를 고치기 전에 멈춘다
 const hpath = args.hermes && (args.hermes !== true ? String(args.hermes) : path.join(process.env.HERMES_HOME || path.join(os.homedir(), '.hermes'), '.env'));
 const hermes = hpath && hermesEnv(hpath);
+let was; // 바꾸기 전 헤르메스 주소
 if (hermes) {
-  try { hermes.ready('MATTERMOST_URL'); } catch (e) { finish({ ok: false, error: `${e.message}. 아무것도 안 바꿨어` }); }
+  try { hermes.ready('MATTERMOST_URL'); was = hermes.get('MATTERMOST_URL'); } catch (e) { finish({ ok: false, error: `${e.message}. 아무것도 안 바꿨어` }); }
   if (!fs.existsSync(hpath)) finish({ ok: false, error: `${hpath}가 없어. 아무것도 안 바꿨어` });
 }
 
 // 2) .env 백업 후 주소 한 줄
 const stamp = Date.now();
 const envBackup = `${envPath}.bak-nodak-mm-move-${stamp}`;
-if (fs.existsSync(envPath)) fs.copyFileSync(envPath, envBackup);
+try { keepCopy(envPath, envBackup); } catch (e) { finish({ ok: false, error: `${e.message}. 아무것도 안 바꿨어` }); }
 
-// 헤르메스 — ~/.hermes/.env의 MATTERMOST_URL만. 이게 된 뒤에만 내 .env 를 고친다. 둘의 주소가 달라지지 않게, 하나라도 실패하면 둘 다 그대로 둔다
+// 헤르메스 — ~/.hermes/.env의 MATTERMOST_URL만. 이게 된 뒤에만 내 .env 를 고친다. 하나라도 실패하면 둘 다 되돌리고, 실제로 어떻게 남았는지 다시 읽어서 말한다
 if (hermes) {
-  const undone = (error) => { fs.rmSync(envBackup, { force: true }); finish({ ok: false, error }); };
-  let was;
-  try { was = hermes.get('MATTERMOST_URL'); hermes.set('MATTERMOST_URL', newUrl); } catch (e) { undone(e.message); }
+  const KEY = 'MATTERMOST_URL';
+  const fail = (why, cut) => {
+    const kept = putBack(envPath, envBackup, cut);
+    let now; try { now = hermes.get(KEY); } catch {}
+    const his = now === undefined ? '헤르메스 주소는 지금 확인하지 못했어' : now === was ? `헤르메스 주소는 바꾸기 전 그대로(${was || '없음'})야` : now === newUrl ? `헤르메스 주소는 새 주소(${newUrl})로 남았어` : `헤르메스 주소는 지금 ${now || '비어 있어'}`;
+    const mine = kept ? `${envPath} 는 바꾸기 전 그대로(${oldUrl || '주소 없음'})야` : cut ? `${envPath} 는 쓰다가 끊겨서 되돌리지 못했어. 원래 내용은 ${envBackup} 에 있으니 그 파일을 ${envPath} 로 복사해 줘` : `${envPath} 는 그 사이 다른 곳에서 바뀌었어. 바꾸기 전 내용은 ${envBackup} 에 있어`;
+    finish({ ok: false, error: `${why}. ${his}. ${mine}`, ...(fs.existsSync(envBackup) ? { envBackup } : {}) });
+  };
+  try { hermes.set(KEY, newUrl); } catch (e) { fail(e.message, false); }
   try { setEnvLine(envPath, 'NODAK_MM_URL', newUrl); } catch (e) {
-    try { hermes.set('MATTERMOST_URL', was); } catch (b) { undone(`${envPath} 를 못 고쳤고(${e.code}), 헤르메스 주소도 못 되돌렸어: ${b.message}`); }
-    undone(`${envPath} 를 못 고쳤어(${e.code}). 헤르메스 주소는 바꾸기 전으로 되돌렸어`);
+    let lost = ''; try { hermes.set(KEY, was); } catch (b) { if (b.copy) lost = `. ${b.message}`; }
+    fail(`${envPath} 를 못 고쳤어(${e.code})${lost}`, true);
   }
   log('.env 고침', envBackup);
   finish({ ok: true, runtime: 'hermes', from: oldUrl || null, to: newUrl, username: me.username, envBackup, next: 'hermes gateway restart' });

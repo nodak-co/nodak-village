@@ -222,7 +222,7 @@ for (const [mode, path_] of Object.entries(BOTH)) {
   });
   test(`봇의 .env 를 못 고치면 헤르메스 주소도 되돌린다 (${mode})`, { skip: process.getuid?.() === 0 }, async () => {
     const { h } = pair(); fs.writeFileSync(`${h}/.env`, OLD); fs.mkdirSync(`${h}-bot`); fs.writeFileSync(`${h}-bot/.env`, `NODAK_MM_URL=${URL_}/old\nNODAK_MM_TOKEN=tok`, { mode: 0o400 });
-    const r = await moved(h); assert.equal(r.code, 1, r.o); assert.equal(r.now, r.was); assert.deepEqual(r.copies, []); assert.equal(env0(h), OLD); assert.match(r.o, /RESULT .*되돌렸어/);
+    const r = await moved(h); assert.equal(r.code, 1, r.o); assert.equal(r.now, r.was); assert.deepEqual(r.copies, []); assert.equal(env0(h), OLD); assert.match(r.o, /RESULT .*헤르메스 주소는 바꾸기 전 그대로/);
   });
   test(`일반 파일과 이 봇만 쓰는 링크는 전처럼 주소가 바뀐다 (${mode})`, async () => {
     for (const link of [false, true]) {
@@ -282,7 +282,7 @@ test("헤르메스에 넣은 뒤 확인에서 실패하면 정말 되돌려졌�
 });
 test("hermes 가 없을 때 헤르메스 .env 를 쓰다 끊겨도 그 안의 다른 열쇠를 잃지 않는다", async () => {
   for (const times of [1, 2]) {
-    const h = home(); fs.writeFileSync(`${h}/.env`, HENV, { mode: 0o600 }); const was = fs.readdirSync(h), r = await broken(h, (_, hermes) => ({ writes: { [hermes]: times } }), { PATH: "/nowhere" }); intact(r);
+    const h = home(); fs.writeFileSync(`${h}/.env`, HENV); fs.chmodSync(`${h}/.env`, 0o600); const was = fs.readdirSync(h), r = await broken(h, (_, hermes) => ({ writes: { [hermes]: times } }), { PATH: "/nowhere" }); intact(r);
     const left = fs.readdirSync(h).filter((f) => !was.includes(f)).map((f) => `${h}/${f}`);
     if (times === 1) { assert.equal(env0(h), HENV); assert.deepEqual(left, []); }
     else { assert.equal(left.length, 1); assert.equal(fs.readFileSync(left[0], "utf8"), HENV); assert.equal(fs.statSync(left[0]).mode & 0o777, 0o600); assert.ok(r.result.error.includes(left[0]), r.result.error); }
