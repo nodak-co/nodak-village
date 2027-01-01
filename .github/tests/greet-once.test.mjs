@@ -33,7 +33,7 @@ const T = fs.mkdtempSync(path.join(os.tmpdir(), "greet-"));
 test.after(() => { srv.close(); fs.rmSync(T, { recursive: true, force: true }); });
 fs.mkdirSync(`${T}/.hermes`); fs.writeFileSync(`${T}/mm-test`, `NODAK_MM_URL=http://127.0.0.1:${srv.address().port}\nNODAK_MM_TOKEN=x\nNODAK_MM_USERNAME=bot\n`);
 const run = () => new Promise((ok) => {
-  const c = spawn("node", [CONNECT, "--env", `${T}/mm-test`, "--hermes", `${T}/.hermes/conf`], { cwd: T, env: { PATH: process.env.PATH, HOME: T, HERMES_HOME: `${T}/.hermes`, DIARY_API: "http://127.0.0.1:1", VILLAGE_AUTO_UPDATE: "0" } });
+  const c = spawn("node", [CONNECT, "--env", `${T}/mm-test`, "--hermes", `${T}/.hermes/conf`], { cwd: T, env: { PATH: `${path.join(path.dirname(fileURLToPath(import.meta.url)), 'fake-switch-bin')}:${process.env.PATH}`, HOME: T, HERMES_HOME: `${T}/.hermes`, DIARY_API: "http://127.0.0.1:1", VILLAGE_AUTO_UPDATE: "0" } });
   let o = ""; c.stdout.on("data", (d) => (o += d)); c.stderr.on("data", (d) => (o += d)); c.on("close", (code) => ok({ code, o }));
 });
 const start = () => { posts = []; cut = unreadable = isBot = false; };

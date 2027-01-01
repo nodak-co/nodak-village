@@ -1,0 +1,10 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+const { on, start, halt } = await import(new URL('service.mjs', import.meta.url));
+const [cmd, what] = process.argv.slice(2);
+if (cmd === 'list') process.exit(on(what) ? 0 : 1);
+const text = fs.readFileSync(what, 'utf8'), one = (k) => text.match(new RegExp(`<key>${k}</key><string>(.*?)</string>`))[1], name = path.basename(what, '.plist');
+if (cmd === 'load') start(name, { argv: [...text.match(/<key>ProgramArguments<\/key><array>(.*?)<\/array>/s)[1].matchAll(/<string>(.*?)<\/string>/g)].map((m) => m[1]), cwd: one('WorkingDirectory'), log: one('StandardOutPath') });
+else if (cmd === 'unload') await halt(name);
+else process.exit(1);

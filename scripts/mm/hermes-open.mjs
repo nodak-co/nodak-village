@@ -56,7 +56,7 @@ function envValue(where, k, v) {
   else unknown.push(at);
 }
 for (const k of oddKeys(text, `${NAMES}|NODAK_MM_OWNER_ID`)) unknown.push(`${file} 의 ${k} (이름=값 한 줄이 아님)`);
-// connect.mjs 는 이 줄 끝에 「,양육자 ID」를 그대로 이어 붙인다. 따옴표나 배열이면 헤르메스가 못 읽는 줄이 돼서 양육자가 명단에서 빠진다
+// connect.mjs(1.83.0부터)는 따옴표·배열도 읽어서 쉼표 글자로 고쳐 쓰지만, 여기서는 양육자가 한눈에 볼 수 있는 모양만 통과시킨다
 if (/[[\]{}"'`\\]/.test(rawIn('MATTERMOST_ALLOWED_USERS'))) unknown.push(`${file} 의 MATTERMOST_ALLOWED_USERS (배열이나 따옴표 말고 양육자 ID 하나만 따옴표 없이 적어 줘)`);
 for (const [, k] of text.matchAll(new RegExp(`^(${NAMES})=`, 'gm'))) envValue(file, k, valueIn(k));
 for (const [k, v] of Object.entries(process.env)) if (new RegExp(`^${NAMES}$`).test(k)) envValue('셸 환경변수', k, v);
@@ -86,7 +86,7 @@ const real = (p) => { try { return fs.realpathSync(p); } catch { return ''; } };
 const sameHome = (out) => !/[\r\n]/.test(out) && path.isAbsolute(out) && path.basename(out) === 'config.yaml' && Boolean(real(home)) && real(path.dirname(out)) === real(home);
 const written = read(yaml);
 {
-  // 기본 집이면 hermes 가 active_profile 을 따라 다른 프로필을 볼 수 있다. 뒤에 부르는 connect.mjs·hermes gateway restart 도 그 프로필로 가니, 다르면 멈춘다
+  // 기본 집이면 hermes 가 active_profile 을 따라 다른 프로필을 볼 수 있다. connect.mjs 는 이 집의 프로필을 짚지만 뒤에 부르는 hermes gateway restart 는 그 프로필로 가니, 다르면 멈춘다
   const at = hermes('config', 'path');
   if (at.error || at.status !== 0) unknown.push(at.error?.code === 'ENOENT' ? 'hermes 명령을 못 찾음 (설치나 PATH 확인)' : 'hermes config path 가 안 됨 (헤르메스 버전이나 설정 확인)');
   else if (!sameHome(at.stdout.trim())) unknown.push(`hermes 가 ${home} 이 아닌 다른 프로필을 봄 (hermes profile 확인)`);

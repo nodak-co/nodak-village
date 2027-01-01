@@ -1,0 +1,3 @@
+#!/bin/sh
+# 진짜 ps 결과에서 이 시험 폴더의 줄만 보인다 — 이 컴퓨터의 진짜 듣기를 건드리지 않게
+case "$1" in -axww) /bin/ps "$@" | grep -F "$(dirname "$HOME")/" || true ;; *) exec /bin/ps "$@" ;; esac

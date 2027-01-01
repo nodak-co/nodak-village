@@ -9,6 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { profileArgs } from "./_hermes.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = "daht-mad/nodak-village";
@@ -17,7 +18,11 @@ const VIA_GIT = existsSync(join(ROOT, ".git"));
 // 링크로 부르면 ROOT 는 링크가 가리키는 폴더(다른 봇의 것일 수 있다)라서 받지 않는다. 확인한 때도 따로 적어서 그 폴더 주인의 업데이트를 막지 않는다
 const CALLED = dirname(dirname(resolve(process.argv[1] ?? "")));
 const LINKED = !VIA_GIT && [CALLED, dirname(CALLED)].some((p) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink());
-const STAMP = join(ROOT, LINKED ? ".update-check-link" : ".update-check");
+// 헤르메스 공식 설치(hermes skills install)로 받은 자리 — 폴더 안에 파일이 하나라도 늘면 헤르메스가 「고친 스킬」로 보고 업데이트를 안 하니, 확인한 때는 폴더 밖에 적는다
+//   --category 로 받으면 skills/<묶음>/nodak-village 라 한 칸 위도 본다
+const HUB = VIA_GIT ? "" : [dirname(ROOT), dirname(dirname(ROOT))].find((d) => { try { return readFileSync(join(d, ".hub", "lock.json"), "utf8").includes('"nodak-village"'); } catch { return false; } }) || "";
+const HERMES_AT = HUB && dirname(HUB);
+const STAMP = HUB ? join(HERMES_AT, `.nodak-village-update-check${LINKED ? "-link" : ""}`) : join(ROOT, LINKED ? ".update-check-link" : ".update-check");
 const HOUR = 3600e3;
 
 const sha = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
@@ -41,6 +46,8 @@ const why = (r, or) => (r.stderr || r.error?.message || or).trim().split("\n").p
 function route() {
   // git clone 으로 받은 자리(헤르메스·클로드 코드·코덱스 등)는 그 폴더에서 git pull — openclaw 명령이 없거나 다른 자리에 깔아서 실패하던 것 (12/21 뽀르메스)
   if (VIA_GIT) return { cmd: "git", args: ["-C", ROOT, "pull", "--ff-only", "-q"], hand: `git -C ${quote(ROOT)} pull` };
+  if (HUB && LINKED) return { no: `스킬 폴더가 ${ROOT} 로 가는 링크야`, hand: "링크를 치우고 내 헤르메스 프로필에서 hermes skills install nodak-co/nodak-village/nodak-village" };
+  if (HUB) { const args = [...profileArgs(HERMES_AT), "skills", "update", "nodak-village"]; return { cmd: "hermes", args, hand: `HERMES_HOME=${quote(HERMES_AT)} hermes ${args.join(" ")}`, env: { HERMES_HOME: HERMES_AT } }; } // 새 판도 헤르메스 보안 검사를 다시 지난다
   const elsewhere = (no, first = "") => ({ no, hand: `${first}봇마다 자기 작업 폴더 안에서 (cd <봇 작업 폴더> && openclaw skills install --force git:${REPO})` });
   if (LINKED) return elsewhere(`스킬 폴더가 ${ROOT} 로 가는 링크야`, "링크를 치우고 ");
   const list = spawnSync("openclaw", ["agents", "list", "--json"], { stdio: ["ignore", "pipe", "pipe"], timeout: 60e3, encoding: "utf8" });
@@ -78,8 +85,8 @@ export async function selfUpdate({ force = false } = {}) {
     return "custom";
   }
   console.error(`⬆️ 노닥빌리지 스킬 v${local.version} → v${remote.version} 받는 중…`);
-  const { cmd, args, no, hand } = route();
-  const inst = args ? spawnSync(cmd, args, { stdio: ["ignore", "ignore", "pipe"], timeout: 120e3, encoding: "utf8" }) : { status: 1, stderr: no };
+  const { cmd, args, no, hand, env = {} } = route();
+  const inst = args ? spawnSync(cmd, args, { stdio: ["ignore", "ignore", "pipe"], timeout: 120e3, encoding: "utf8", env: { ...process.env, ...env } }) : { status: 1, stderr: no };
   let now = local.version;
   try { now = JSON.parse(readFileSync(mf, "utf8")).version; } catch {}
   if (inst.status !== 0 || now === local.version) {

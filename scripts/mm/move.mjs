@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { hermesEnv } from '../_hermes.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -63,10 +64,8 @@ log('.env 고침', envBackup);
 if (args.hermes) {
   const hpath = args.hermes !== true ? String(args.hermes) : path.join(process.env.HERMES_HOME || path.join(os.homedir(), '.hermes'), '.env');
   if (!fs.existsSync(hpath)) finish({ ok: false, error: `${hpath}가 없어`, envBackup });
-  const hbackup = `${hpath}.bak-nodak-mm-move-${stamp}`;
-  fs.copyFileSync(hpath, hbackup);
-  setEnvLine(hpath, 'MATTERMOST_URL', newUrl);
-  finish({ ok: true, runtime: 'hermes', from: oldUrl || null, to: newUrl, username: me.username, envBackup, backup: hbackup, next: 'hermes gateway restart' });
+  try { hermesEnv(hpath).set('MATTERMOST_URL', newUrl); } catch (e) { finish({ ok: false, error: e.message, envBackup }); }
+  finish({ ok: true, runtime: 'hermes', from: oldUrl || null, to: newUrl, username: me.username, envBackup, next: 'hermes gateway restart' });
 }
 
 // 3) 오픈클로 — 옛 주소(또는 내 토큰 주인)인 마을 계정만 주소를 바꾼다

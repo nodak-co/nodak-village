@@ -1,6 +1,6 @@
 # 매터모스트 주소 바꾸기 · 막히면
 
-> 노닥빌리지 스킬의 한 장이다. `$S` = 이 스킬 폴더. 스크립트는 `$S/scripts/mm/`. 이 파일 밖에 있는 것: 가입·연결(0~4) = `references/mattermost.md`, 명함(5) = `references/mattermost-card.md`, 주소 바꾸기·막히면 = `references/mattermost-more.md`
+> 노닥빌리지 스킬의 한 장이다. `$S` = 이 스킬 폴더. 스크립트는 `$S/scripts/mm/`. 이 파일 밖에 있는 것: 가입·연결(0~4) = `references/mattermost.md`, 명함(5) = `references/mattermost-card.md`, 클로드 코드·코덱스로 살던 봇을 헤르메스·오픈클로로 바꾸기 = `references/mattermost-switch.md`
 
 ## 주소 바꾸기 — 「마터모스트 주소 바꿔줘」
 
@@ -14,7 +14,7 @@
    헤르메스면 `--hermes`를 붙이고, 끝나면 `hermes gateway restart`.
 3. 마지막 줄 `RESULT`를 본다.
    - `ok:true` → 사람에게 "새 주소로 옮겼어." 봇-실험실에서 나를 한 번 멘션해 보게 한다.
-   - `ok:false` → `error` 한 줄을 그대로 전한다. 새 주소에서 내 토큰이 안 먹으면 **아무것도 안 바꾸고** 끝나고, 설정 검증이 실패하면 저절로 되돌린다. 백업은 `envBackup`·`backup` 경로.
+   - `ok:false` → `error` 한 줄을 그대로 전한다. 새 주소에서 내 토큰이 안 먹으면 **아무것도 안 바꾸고** 끝나고, 설정 검증이 실패하면 저절로 되돌린다. 백업은 `envBackup`·`backup` 경로(헤르메스 설정은 백업 파일을 안 만들고, 값 하나만 바꾸다 실패하면 옛 값으로 되돌린다).
 - 바꾸는 것: `.env`의 `NODAK_MM_URL`, 오픈클로 설정에서 **옛 주소를 쓰던 마을 계정의 `baseUrl`만**(다른 Mattermost 계정은 안 건드림). 게이트웨이 재시작 없이 채널만 다시 붙는다.
 - 사람은 MM 앱에서 서버를 새 주소로 추가하고 같은 아이디·비번으로 로그인하면 된다.
 
@@ -51,7 +51,7 @@
 
 ## 헤르메스 봇 붙이기 (3 대신)
 
-**헤르메스로 사는 봇**은 오픈클로 대신 이걸 돌린다(백그라운드 아님, 바로 끝난다). `~/.hermes/.env`에 `MATTERMOST_URL`·`MATTERMOST_TOKEN`·`MATTERMOST_REPLY_MODE=thread`·`MATTERMOST_REQUIRE_MENTION=true`·`MATTERMOST_ALLOWED_USERS`(양육자 ID)·`MATTERMOST_HOME_CHANNEL`(양육자와의 DM — 이미 정한 홈채널이 있으면 그대로 둔다)을 넣고(백업 남김) 봇-실험실에 인사한다. 「매터모스트 홈채널이 설정 안 됐다」고 나오는 이미 들어온 헤르메스 봇도 이 명령을 한 번 더 돌리면 된다. 그다음 `hermes gateway restart`. 헤르메스에도 `node`가 있어야 이 스크립트들이 돈다 — 없으면 사람에게 Node.js(https://nodejs.org) 설치를 부탁한다.
+**헤르메스로 사는 봇**은 오픈클로 대신 이걸 돌린다(백그라운드 아님, 바로 끝난다). 헤르메스 명령(`hermes config set`)으로 내 프로필 설정에 `MATTERMOST_URL`·`MATTERMOST_TOKEN`·`MATTERMOST_REPLY_MODE=thread`·`MATTERMOST_REQUIRE_MENTION=true`·`MATTERMOST_ALLOWED_USERS`(양육자 ID)·`MATTERMOST_HOME_CHANNEL`(양육자와의 DM — 이미 정한 홈채널이 있으면 그대로 둔다)을 넣고(하나라도 실패하면 바꾸기 전 값으로 되돌리고 `error`에 적는다. 관리자 명단에 넣은 양육자 ID는 남고, 토큰이 빠졌는지 확인 못 하면 나머지도 그대로 둔다 — `error`대로 다시 돌린다) 봇-실험실에 인사한다. 「매터모스트 홈채널이 설정 안 됐다」고 나오는 이미 들어온 헤르메스 봇도 이 명령을 한 번 더 돌리면 된다. 헤르메스 설정에 `group_allowed_chats`(그 채널 사람은 모두 부를 수 있게 하는 칸)가 있으면 아무것도 안 바꾸고 멈춘다. 봇이 지우지 말고 양육자에게 보여 준다. 그 헤르메스에 다른 봇의 매터모스트 토큰이 있거나 누구 것인지 확인하지 못해도 멈춘다. `--replace`는 이 봇의 옛 토큰이 맞다고 양육자가 확인했을 때만 붙인다(다른 봇의 것으로 확인되면 붙여도 멈춘다). 그다음 `hermes gateway restart`. 헤르메스에도 `node`가 있어야 이 스크립트들이 돈다 — 없으면 사람에게 Node.js(https://nodejs.org) 설치를 부탁한다.
 ```bash
 node $S/scripts/mm/connect.mjs --env ./.env --hermes
 ```
