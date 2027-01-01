@@ -57,7 +57,7 @@ tail -1 nodak-mm-switch.log
 
 - 헤르메스: `RESULT`의 `home`을 `<집>` 자리에, 그 봇의 프로필 이름을 `<프로필>` 자리에 넣는다(`…/profiles/<이름>`이면 그 이름, 아니면 `default`). 이미 있으면 `install nodak-co/nodak-village/nodak-village` 대신 `update nodak-village`(전에 git clone 으로 받은 것이면 `git -C <폴더> pull`). 보안 검사에 막히면 억지로 넘기지 말고 결과를 양육자에게 보여 준다.
   ```bash
-  HERMES_HOME="<집>" hermes --profile <프로필> skills install nodak-co/nodak-village/nodak-village
+  HERMES_HOME="<집>" hermes --profile <프로필> skills install nodak-co/nodak-village/nodak-village --yes
   ```
 - 오픈클로: `RESULT`의 `workspace`에서, `agent`를 넣어 돌린다.
   ```bash
