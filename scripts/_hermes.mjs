@@ -2,14 +2,39 @@
 // (그 파일에는 모델 열쇠 등 마을과 상관없는 값도 있다). 파일의 그 줄을 직접 다루는 옛 길은 아래 셋일 때만:
 //   hermes 명령이 아예 없음 · 이 명령을 모르는 옛 헤르메스(인자 오류로 확인) · .env 가 아닌 파일을 콕 집어 줌
 // 그 밖의 실패(일시 오류·시간 초과)는 빈 값으로 보지 않고 멈춘다 — 빈 값으로 보면 「모두에게 열림」을 놓치거나 옛 열쇠로 덮어쓴다
-import { accessSync, constants, existsSync, readFileSync, writeFileSync, chmodSync, mkdirSync, realpathSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, statSync, writeFileSync, chmodSync, mkdirSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 
 const real = (p) => { try { return join(realpathSync.native(dirname(resolve(p))), basename(p)); } catch { return resolve(p); } };
 const stop = (msg) => { throw Object.assign(new Error(msg), { hermes: true }); };
 // 이 집의 프로필. 안 적으면 헤르메스가 「마지막으로 고른 프로필」로 가서 다른 봇의 값을 바꿀 수 있다
 export const profileArgs = (home) => ["--profile", basename(dirname(resolve(home))) === "profiles" ? basename(resolve(home)) : "default"];
+
+/** 링크를 끝까지 따라가 실제로 쓰일 자리를 찾는다. 그 파일은 아직 없어도 된다. 링크가 서로 돌거나 가리키는 폴더가 없으면 멈춘다 */
+export function linkEnd(file) {
+  const seen = [];
+  for (let at = resolve(file); ; ) {
+    try { at = join(realpathSync.native(dirname(at)), basename(at)); }
+    catch { if (!seen.length) return at; stop(`${file} 은 링크인데, 가리키는 폴더 ${dirname(at)} 가 없거나 열 수 없어. 그 폴더를 만들거나 링크를 고쳐 줘`); }
+    if (seen.includes(at)) stop(`${file} 은 링크인데, 링크끼리 서로 가리켜서 실제 파일이 없어. 링크를 지우거나 고쳐 줘`);
+    seen.push(at);
+    let to; try { to = readlinkSync(at); } catch { return at; }
+    at = isAbsolute(to) ? to : `${dirname(at)}${sep}${to}`;
+  }
+}
+/** 이 집의 .env 가 실제로 쓰일 자리. 링크가 다른 헤르메스 봇의 .env 로 이어지면 멈춘다 — 거기에 쓰면 그 봇의 열쇠가 바뀌고 둘이 같은 열쇠를 쓴다 */
+export function ownEnv(file) {
+  const end = linkEnd(file);
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) return end;
+  const dir = (p) => { try { return realpathSync.native(p); } catch { return resolve(p); } }, rootOf = (h) => (basename(dirname(h)) === "profiles" ? dirname(dirname(h)) : h);
+  const home = dirname(resolve(file)), names = (root) => { try { return readdirSync(join(root, "profiles")); } catch { return []; } };
+  const homes = [rootOf(home), rootOf(dir(home)), join(homedir(), ".hermes")].flatMap((root) => [root, ...names(root).map((n) => join(root, "profiles", n))]);
+  const other = homes.find((h) => { try { return dir(h) !== dir(home) && linkEnd(join(h, ".env")) === end; } catch { return false; } });
+  if (other) stop(`${file} 은 링크이고, 실제로는 다른 헤르메스 봇(${other})도 쓰는 ${end} 에 저장돼. 그대로 넣으면 두 봇의 열쇠가 섞여. 양육자에게 보여 주고 ${file} 링크를 지우거나 이 봇만 쓰는 파일로 바꿔 줘. 링크를 지우면 이 봇의 .env 는 새로 생겨(모델 열쇠처럼 이 봇에도 필요한 값은 옮겨 적기)`);
+  return end;
+}
 
 export function hermesEnv(file) {
   const home = dirname(resolve(file));
@@ -70,10 +95,14 @@ export function hermesEnv(file) {
   };
   // 이 이름들을 저장할 수 있는 자리인지 미리 본다 (아무것도 안 바꾼다). 한 번만 받을 수 있는 열쇠를 받기 전에
   const ready = (...keys) => {
+    const end = ownEnv(file);
+    if (statSync(end, { throwIfNoEntry: false })?.isFile() === false) stop(`${file} 이 가리키는 ${end} 는 파일이 아니라서 저장할 수 없어. 링크를 지우거나 고쳐 줘`);
     for (const k of keys) get(k);
-    if (direct) checkFile(keys);
-    let at = existsSync(file) ? file : home; while (!existsSync(at)) at = dirname(at);
-    try { accessSync(at, constants.W_OK); } catch { stop(`${file} 에 쓸 수 없어. 권한을 봐 줘`); }
+    if (useFile()) checkFile(keys);
+    let at = end; while (!existsSync(at)) at = dirname(at);
+    // 헤르메스는 실제 파일 옆에 새 파일을 만들어 바꿔치기한다. 다른 디스크면 그 자리에 바로 쓴다
+    const spots = !direct && at === end && statSync(dirname(end)).dev === statSync(home).dev ? [at, dirname(end)] : [at];
+    for (const p of spots) try { accessSync(p, constants.W_OK); } catch { stop(`${p} 에 쓸 수 없어. 권한을 봐 줘`); }
   };
   const put = (k, v) => { // v 가 "" 면 지운다
     const r = v === "" ? cli("unset", k) : cli("set", k, v);
@@ -83,6 +112,7 @@ export function hermesEnv(file) {
   // 여러 값을 한 묶음으로. 하나라도 실패하면 바꾸기 전 값으로 되돌리고 멈춘다. 헤르메스는 값이 바뀔 때마다 켜져 있는 연결에 바로 쓰므로,
   // last(토큰)가 바뀌면 옛 것을 먼저 빼고 맨 끝에 새 것을 넣는다 — 새 주소와 옛 토큰이 섞이는 때가 없다. 되돌릴 때도 토큰이 맨 끝
   const setAll = (next, last = "") => {
+    ownEnv(file);
     const want = Object.entries(next).map(([k, v]) => [k, String(v)]), old = Object.fromEntries(want.map(([k]) => [k, get(k)]));
     const todo = want.filter(([k, v]) => old[k] !== v).sort(([a], [b]) => (a === last) - (b === last));
     if (!todo.length) return;

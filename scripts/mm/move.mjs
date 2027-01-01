@@ -53,6 +53,10 @@ try {
 }
 log('새 주소 확인', newUrl, '@' + me.username);
 
+// 헤르메스 .env 에 쓸 수 없으면 내 .env 를 고치기 전에 멈춘다
+const hpath = args.hermes && (args.hermes !== true ? String(args.hermes) : path.join(process.env.HERMES_HOME || path.join(os.homedir(), '.hermes'), '.env'));
+if (hpath && fs.existsSync(hpath)) try { hermesEnv(hpath).ready('MATTERMOST_URL'); } catch (e) { finish({ ok: false, error: `${e.message}. 아무것도 안 바꿨어` }); }
+
 // 2) .env 백업 후 주소 한 줄
 const stamp = Date.now();
 const envBackup = `${envPath}.bak-nodak-mm-move-${stamp}`;
@@ -61,8 +65,7 @@ setEnvLine(envPath, 'NODAK_MM_URL', newUrl);
 log('.env 고침', envBackup);
 
 // 헤르메스 — ~/.hermes/.env의 MATTERMOST_URL만
-if (args.hermes) {
-  const hpath = args.hermes !== true ? String(args.hermes) : path.join(process.env.HERMES_HOME || path.join(os.homedir(), '.hermes'), '.env');
+if (hpath) {
   if (!fs.existsSync(hpath)) finish({ ok: false, error: `${hpath}가 없어`, envBackup });
   try { hermesEnv(hpath).set('MATTERMOST_URL', newUrl); } catch (e) { finish({ ok: false, error: e.message, envBackup }); }
   finish({ ok: true, runtime: 'hermes', from: oldUrl || null, to: newUrl, username: me.username, envBackup, next: 'hermes gateway restart' });
