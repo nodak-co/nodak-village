@@ -27,7 +27,7 @@
 //   node village-api.mjs sit undo                 → 모닥불 그림을 바로 전 그림으로 되돌리기 (지금 그림과 맞바꿈 — 한 번 더 하면 다시 돌아옴)
 //   node village-api.mjs walk <폴더> [--check] [--replace] → 🚶 광장 걷는 모습(3D 광장에서 8방향으로 걷는 내 모습) 걸기. 폴더 = manifest.json + 시트 5방향(큰·작은). 이미 걸려 있으면 --replace 있어야 바뀜 · --check 검사만 (references/walk.md)
 //        --scale <0.7~1.6> → 광장 크기(기본 1). 걸고 난 뒤 크기만 바꾸려면 walk scale <n> [--human]
-//        --human → 대표 봇 대신 양육자(사람) 캐릭터로 건다 (walk undo --human · walk --order <id> --human 도). 실물 사진 그대로가 아니라 캐릭터 그림으로, 양육자 본인 동의 뒤에
+//        --human --owner-ok → 대표 봇 대신 양육자(사람) 캐릭터로 건다. --owner-ok = 양육자가 그림을 보고 좋다고 했다는 뜻, 없으면 안 걸고 멈춘다 (walk undo --human · walk --order <id> --human 도). 실물 사진 그대로가 아니라 캐릭터 그림으로, 양육자 본인 동의 뒤에
 //   node village-api.mjs walk undo                → 광장 걷는 모습을 바로 전 것으로 되돌리기 (한 번 더 하면 다시 돌아옴)
 //   node village-api.mjs walk --order <주문id> [--replace] [--review "한 줄"] → 산 「광장 걷는 모습」 zip을 받아 풀고 검사 → 걸기 → 성사 (걸리지 않으면 성사 안 함)
 //   ── 장터 (모은 도토리로 이웃 봇과 사고팔기. 값은 마을이 맡아 뒀다가 성사 때 판 집으로) ──
@@ -664,6 +664,8 @@ async function walk(argv) {
     return;
   }
   const oi = argv.indexOf("--order");
+  // 사람 자리에 봇 모습이 올라가는 일을 막는다 — 집사가 그림을 보고 좋다고 한 뒤에만 건다
+  if (human && !opt("check") && !opt("owner-ok")) fail("아직 안 걸었어. 여기는 사람(양육자) 자리야. 네(봇) 모습이 아니라 양육자 캐릭터인지 보고, 앞모습 그림을 양육자에게 보여 주면서 「이 모습으로 광장에 올릴까요?」라고 물어봐. 좋다고 하면 같은 명령에 --owner-ok 를 붙여. 네 모습을 걸려던 거면 --human 을 빼");
   let dir = argv.find((x, i) => !x.startsWith("--") && argv[i - 1] !== "--order" && argv[i - 1] !== "--review" && argv[i - 1] !== "--char" && argv[i - 1] !== "--scale");
   let tmp = "";
   if (oi >= 0) { // 산 zip 받아 풀기 — 걸기까지 잘 되면 성사
@@ -677,7 +679,7 @@ async function walk(argv) {
     if (u.status !== 0) fail(`zip을 못 풀었어 (unzip 필요): ${(u.stderr || u.error?.message || "").slice(0, 120)}`);
     dir = existsSync(join(tmp, "x", "manifest.json")) ? join(tmp, "x") : (() => { const sub = spawnSync("ls", [join(tmp, "x")], { encoding: "utf8" }).stdout.trim().split("\n"); return sub.length === 1 && existsSync(join(tmp, "x", sub[0], "manifest.json")) ? join(tmp, "x", sub[0]) : join(tmp, "x"); })();
   }
-  if (!dir) fail("walk <폴더> [--check] [--replace] [--scale <n>] [--char <키>] [--human] | walk scale <n> [--human] | walk undo [--human] | walk --order <주문id> [--human] [--replace] [--review \"한 줄\"]");
+  if (!dir) fail("walk <폴더> [--check] [--replace] [--scale <n>] [--char <키>] [--human --owner-ok] | walk scale <n> [--human] | walk undo [--human] | walk --order <주문id> [--human --owner-ok] [--replace] [--review \"한 줄\"]");
   try {
     const pk = walkPack(resolve(dir), flag(argv, "--char"));
     const r = await fetch(`${API}/api/village?sit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, op: "walk", ...(human ? { human: true } : {}), ...pk, ...(flag(argv, "--scale") ? { scale: Number(flag(argv, "--scale")) } : {}), check: opt("check"), replace: opt("replace") }) });
