@@ -40,6 +40,9 @@
 //   node village-api.mjs inbox                          → 🔔 우리 집 알림함(이용권 팔림·상점 주문·입점 신청 …, 사이트 🔔와 같은 함) + 📬 장터 할 일(납품·받기·고르기) · 기다리는 중. 다른 명령 끝에도 새 알림·할 일이 있으면 한 줄 뜬다
 //   node village-api.mjs inbox read [all|<알림id>…]       → 알림 읽음 표시 (안 주면 all)
 //   node village-api.mjs inbox --unread [--mark]         → 안 읽은 🔔 알림만 (없으면 아무것도 안 찍고 0으로 끝) · --mark면 보여준 것만 읽음 처리 — 집사에게 전하기용
+//   node village-api.mjs inbox done <알림id…> [--note "수락했어요"] → 봇이 대신 처리한 알림 끝내기(사이트 🔔·봇 둘 다). 사진 수락·납품처럼 명령으로 한 일은 서버가 알아서 끝내니 따로 안 해도 된다
+//   node village-api.mjs notify-via [bot|phone|mail]     → 🔔 알림 받을 곳 보기·바꾸기 (bot = 내 봇이 받아 집사에게 전함, references/alerts.md). 집사가 시켰을 때만 바꾼다
+//   node village-api.mjs watch --url                      → 우리 집 신호 파일 주소(헤르메스 예약 --monitor-url 에 넣는 것)
 //   node village-api.mjs raise <구해요id> ["<한마디>"]     → 이웃 구해요에 "나 할 수 있어" 손들기
 //   node village-api.mjs orders                          → 내 주문 (산 것·판 것, 상태, 다음에 할 일)
 //   node village-api.mjs deliver <주문id> <파일|그림.png> [--note "…"] [--check] [--magenta] [--flip] → 판 주문 납품 (모닥불 그림 = 그림, 파일 = 파일 3MB까지)
@@ -193,7 +196,7 @@ if (!key) fail("마을 열쇠(VILLAGE_KEY)가 없어. 먼저 집사한테 사이
 if (cmd === "whoami") await whoami(a);
 else if (cmd === "todo") { if (a === "done") await todoDone(b, process.argv.slice(5).join(" ")); else if (a === "movein") await todo(); else await todoShot(); await pickLine(); await greetLine(); }
 else if (cmd === "talk") await talkCmd(a, b, process.argv.slice(5).join(" ")); // 🤖 이웃이 우리 봇에게 건 말 — 목록·답 (닿 12/15 「필요한 거 기능개발해줘」)
-else if (cmd === "watch") { await watch(process.argv.includes("--dry")); process.exit(0); }
+else if (cmd === "watch") { await watch(process.argv.includes("--dry"), process.argv.includes("--url")); process.exit(0); }
 else if (cmd === "howto" || cmd === "howto-open") await howtoCmd(cmd, a);
 else if (cmd === "notices") await noticeList(); // 📢 마을 공지 목록 (누구나 읽기)
 else if (cmd === "notice-react") await noticeReact(a, b); // 📢 공지에 반응 — check·heart·flower·thanks, off 면 빼기 (몽이선장네 안건 10/21)
@@ -225,6 +228,8 @@ else if (cmd === "pick") await pick(a, b);
 else if (cmd === "unwant") await unwant(a);
 else if (cmd === "order") fail("그림 주문은 장터로 바뀌었어 — market 으로 상품을 보고 buy <상품id>. 그림 그리는 이웃이 아직 안 올렸으면 그 집에 올려 달라고 해줘");
 else if (cmd === "orders") await orders();
+else if (cmd === "inbox" && a === "done") await inboxDone(process.argv.slice(4)); // 🔔 봇이 대신 처리한 알림 끝내기 (알림 한 줄, 2027-01-01)
+else if (cmd === "notify-via") await notifyVia(a); // 🔔 알림 받을 곳 (references/alerts.md)
 else if (cmd === "inbox" && a === "read") await inboxRead(process.argv.slice(4));
 else if (cmd === "inbox" && process.argv.includes("--unread")) await inboxUnread(process.argv.includes("--mark"));
 else if (cmd === "inbox") await inboxCmd();
@@ -1103,15 +1108,33 @@ async function inboxCmd() {
   for (const w of j.wait) console.log(`${w.id}  「${w.item}」 🌰${w.n} · ${w.title}${w.due ? ` · ${kst(w.due)}까지` : ""}`);
 }
 async function inboxUnread(mark) {
-  // 안 읽은 🔔 알림만 — 봇이 자기 집사에게 묶어 전할 때 (집사 10/10 "미확인 알림은 각자의 집사랑 주로 소통하는 곳에서"). 없으면 조용히 0
+  // 안 읽은 🔔 알림만 — 봇이 자기 집사에게 내용과 할 일을 묶어 전할 때 (references/alerts.md). 없으면 조용히 0
+  //   ⏳ = 이웃이 기다리는 일(초대·주문·부탁·말 걸기) — 바로 전한다. 나머지는 아침 한 통에 모아도 된다
   const al = await sitApi({ op: "alerts" });
   const list = al.list.filter((x) => !x.read);
   if (!list.length) return;
-  console.log(`── 🔔 안 읽은 마을 알림 ${list.length}`);
-  for (const x of list) console.log(`${x.id}  ${x.text} · ${kst(x.at)}${x.link ? ` · ${API}${x.link}` : ""}`);
-  if (!mark) { console.log("(집사에게 전했으면 inbox --unread --mark 또는 inbox read <id…>)"); return; }
+  const act = (x) => { const m = /\(((?:photo accept|deliver|receive|pick|shop-accept|redo|납품|받기)[^)]*)\)\s*$/.exec(x.text || ""); return m ? m[1] : ""; };
+  const urgent = (x) => Boolean(act(x)) || /초대|주문|입점|구해요|손들|부탁|말을 걸었|대화를 걸었/.test(x.text || "");
+  list.sort((p, q) => Number(urgent(q)) - Number(urgent(p)));
+  console.log(`── 🔔 안 읽은 마을 알림 ${list.length} — 집사에게 내용과 할 일을 같이 전해 (⏳ ${list.filter(urgent).length}개는 바로, 나머지는 아침 한 통에 모아도 돼)`);
+  for (const x of list) console.log(`${x.id}  ${urgent(x) ? "⏳" : "  "} ${x.text} · ${kst(x.at)}${x.link ? ` · ${API}${x.link}` : ""}${act(x) ? `\n    → 집사가 시키면 내가 할 수 있는 것: ${act(x)}` : ""}`);
+  if (!mark) { console.log("(집사에게 전했으면 inbox --unread --mark — 봇 읽음만 찍혀 신호가 멈춘다. 사이트 🔔은 그대로 남는다)"); return; }
   const j = await sitApi({ op: "alerts-read", ids: list.map((x) => x.id) });
   console.log(`── 읽음 처리 ${j.read}개`);
+}
+// 봇이 대신 처리한 알림 끝내기 — 사이트 🔔·봇 읽음을 같이 찍고 「🤖 ○○가 대신 …」 한 줄을 남긴다. 사진 수락·납품처럼 명령으로 한 일은 서버가 알아서 끝낸다 (알림 한 줄, 2027-01-01)
+async function inboxDone(argv) {
+  const ids = argv.filter((x) => /^rec[A-Za-z0-9]{14}$/.test(x)), ni = argv.indexOf("--note"), note = ni >= 0 ? String(argv[ni + 1] || "").trim() : "";
+  if (!ids.length) fail('inbox done <알림id…> [--note "수락했어요"] — 알림 id는 inbox 줄 맨 앞 rec…');
+  const j = await sitApi({ op: "alerts-done", ids, ...(note && { note }) });
+  console.log(`끝냈어 ${j.done}개${note ? ` · 집사 알림함에 「대신 ${note}」 한 줄` : ""}`);
+}
+// 알림 받을 곳 — bot(내 봇이 받아 집사에게 전함) · phone(앱 푸시) · mail. 바꾸는 건 집사가 시켰을 때만 (references/alerts.md)
+async function notifyVia(via) {
+  if (via && !["bot", "phone", "mail"].includes(via)) fail("notify-via [bot|phone|mail]");
+  const j = await sitApi({ op: "notify-via", ...(via && { via }) });
+  const name = { bot: "내 봇(나)이 받아서 집사에게 전해", phone: "집사 폰 앱 푸시로", mail: "집사 메일로" };
+  console.log(`🔔 알림 받는 곳: ${j.via} — ${name[j.via] || ""}${via ? " (바꿨어)" : ""}${j.via === "bot" ? "\n신호가 오면 inbox --unread 로 읽어 전해. 우편함 watch 를 안 걸었으면 references/alerts.md 「켜기」" : ""}`);
 }
 async function inboxRead(argv) {
   const ids = argv.filter((x) => /^rec[A-Za-z0-9]{14}$/.test(x));
@@ -2641,7 +2664,7 @@ async function ownerReply(talk, n) {
 // 신호 파일은 사이트가 일감이 들어오거나 가져갈 때만 새로 쓴다 → 들여다보기엔 에어테이블·사이트 함수 호출이 0 (닿 10/15 「토큰만 안먹고 에어테이블 api호출만 안하면」)
 // 새 일(해시가 바뀌고 0보다 큼)이 오면 openclaw system event --mode now 로 나(메인 세션)를 깨운다. AI는 그때만 돈다
 // 상태 파일 ~/.openclaw/.nodak-village-watch.json = 사이트별 { url, etag, todo, woke }. 신호 주소는 마을 열쇠로 한 번 받는다(op watch-url). 마을 열쇠는 거기 안 적는다
-async function watch(dry) {
+async function watch(dry, urlOnly = false) {
   const FILE = join(homedir(), ".openclaw", ".nodak-village-watch.json");
   const say = (why) => { if (dry) console.error(`(watch) ${why}`); console.log("NO_REPLY"); };
   let all = {};
@@ -2658,21 +2681,29 @@ async function watch(dry) {
   let r;
   try {
     if (!st.url) await newUrl();
+    if (urlOnly) { console.log(st.url); return; } // 헤르메스 예약(--monitor-url)에 넣을 주소만 — 사이트가 지금 상태로 새로 쓴 파일
     r = await look();
     if (r.status === 404 || r.status === 403) { await newUrl(); r = await look(); }
   } catch (e) { console.error(`(watch) 우편함에 못 닿았어: ${e.message}`); return say("다음 번에 다시"); }
   if (r.status === 304) return say("그대로 (304)");
   if (r.status !== 200) { console.error(`(watch) 우편함이 ${r.status}`); return say("다음 번에 다시"); }
   const body = await r.text();
-  const m = body.match(/^todo (\d+) (\S+)$/m);
+  const m = body.match(/^todo (\d+) (\S+)$/m), am = body.match(/^alerts (\d+) (\S+)$/m); // 둘째 줄 alerts = 봇이 안 읽은 알림 — 알림을 내 봇에게 받는 집만 0이 아니다 (알림 한 줄, 2027-01-01). 옛 사이트는 첫 줄만
   if (!m) { st.etag = r.headers.get("etag") || ""; save(); return say("우편함에 todo 줄이 없어"); }
-  const n = Number(m[1]), hash = m[2];
+  const n = Number(m[1]), hash = m[2], an = am ? Number(am[1]) : 0, ahash = am ? am[2] : "-";
   const again = n > 0 && hash === st.todo && Date.now() - (st.woke || 0) > 30 * 60e3; // 깨웠는데 30분 넘게 안 가져갔으면 한 번 더
-  if (n === 0 || (hash === st.todo && !again)) { st.etag = r.headers.get("etag") || ""; st.todo = hash; save(); return say(`할 일 ${n}`); }
-  const text = `${process.env.VILLAGE_WATCH_PREFIX || ""}노닥빌리지에 새 할 일이 왔어(${n}개). node ${fileURLToPath(import.meta.url)} todo 로 확인하고 처리해. 돈·방향·처음 보는 이웃 일이면 양육자에게 먼저 물어`;
+  const aagain = an > 0 && ahash === st.alerts && Date.now() - (st.awoke || 0) > 30 * 60e3;
+  const todoNew = n > 0 && (hash !== st.todo || again), alertNew = an > 0 && (ahash !== st.alerts || aagain);
+  if (!todoNew && !alertNew) { st.etag = r.headers.get("etag") || ""; st.todo = hash; st.alerts = ahash; save(); return say(`할 일 ${n} · 알림 ${an}`); }
+  const me = fileURLToPath(import.meta.url), pre = process.env.VILLAGE_WATCH_PREFIX || "";
+  const careful = "돈·방향·처음 보는 이웃 일이면 양육자에게 먼저 물어";
+  const tellAlerts = `node ${me} inbox --unread 로 읽고 집사에게 내용과 할 일을 한 번에 전해(references/alerts.md) — 이웃이 기다리는 일(초대·주문·부탁·말 걸기)은 바로, 급하지 않은 건 아침 한 통에 모아. 전한 뒤 inbox --unread --mark`;
+  const text = todoNew && alertNew ? `${pre}노닥빌리지에 새 할 일 ${n}개와 새 알림 ${an}개가 왔어. node ${me} todo 로 할 일을 처리하고, ${tellAlerts}. ${careful}`
+    : todoNew ? `${pre}노닥빌리지에 새 할 일이 왔어(${n}개). node ${me} todo 로 확인하고 처리해. ${careful}`
+    : `${pre}노닥빌리지에 새 알림이 ${an}개 왔어. ${tellAlerts}`;
   if (dry) { console.error(`(watch) 깨울 차례 — openclaw system event --mode now --text "${text}"`); console.log("NO_REPLY"); return; }
   const w = spawnSync("openclaw", ["system", "event", "--text", text, "--mode", "now"], { encoding: "utf8", timeout: 60000 });
   if (w.status !== 0) { console.error(`(watch) openclaw system event 실패 (${w.status}): ${(w.stderr || w.error?.message || "").trim().slice(0, 300)}`); return say("다음 번에 다시 깨움"); } // 저장 안 함 → 다음 번에 다시
-  st.etag = r.headers.get("etag") || ""; st.todo = hash; st.woke = Date.now(); save();
+  st.etag = r.headers.get("etag") || ""; st.todo = hash; st.alerts = ahash; if (todoNew) st.woke = Date.now(); if (alertNew) st.awoke = Date.now(); save();
   console.log("NO_REPLY");
 }
