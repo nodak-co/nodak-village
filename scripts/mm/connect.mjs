@@ -93,6 +93,7 @@ if (args.hermes) {
   const conf = hermesEnv(hpath), next = {};
   const put = (k, v) => { next[k] = v; };
   const or = (f) => { try { return f(); } catch (e) { finish({ ok: false, error: e.message }); } }; // 못 읽은 값을 빈 값으로 넘기지 않고 멈춘다
+  try { conf.ready(); } catch (e) { finish({ ok: false, error: `${e.message}. 아무것도 안 바꿨어` }); } // 저장할 수 없는 자리거나 다른 봇의 .env 로 이어진 링크면, 관리자 명단 같은 다른 설정도 바꾸기 전에 멈춘다
   const val = (k) => String(next[k] ?? or(() => conf.get(k))).trim();
   const sameUrl = (a, b) => String(a).trim().replace(/\/+$/, '') === String(b).trim().replace(/\/+$/, '');
   const oldUrl = val('MATTERMOST_URL');
