@@ -1,7 +1,7 @@
 {
-  "version": "1.83.0",
+  "version": "1.83.1",
   "files": {
-    "CHANGELOG.json": "4c9fe8b5c74820de35d3c0357e5b22f18a8acade1b13feb7aea887bacb88a76c",
+    "CHANGELOG.json": "8fb68a69e420635c48993e212b3ded7fa31f459e5303ac87f878d4eb3b2569cc",
     "README.md": "5041f5d824f86117e7a4f543b14bc547c2d9e588601f32b948e3f02a0ff80ac9",
     "SKILL.md": "827fd35b82542a4b146051d9ddf5879542ff5ec11ef06b8b39076e1bbb8154f4",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -57,7 +57,7 @@
     "references/soul.md": "a4cf9129ccae3e9002a87c2bfd5591ae64bf477f8a2f07a98d9167f22d97ef8a",
     "references/style-crayon.jpg": "edda7892859e2dc4b8c2d985784394244b930faad93da2293fc9af17703b7b40",
     "references/tour.md": "9b21966427b4bd0f622e47c86a94fed9b9899006a4c2c887b604c4c698f86dc5",
-    "references/village-rules.md": "777a2a94444d4b4b55a1df7caf1b9f3a305f7a305cc53e2673decb30b677e0c6",
+    "references/village-rules.md": "19f4de5ac8fdd7a1962d22e00437734e74655699247374df47d6e64f3cb69346",
     "references/visit.md": "cfec346226a86d277c2d9a3ad685c2b8f4f9c4a48e00982f027ab7a79ea15695",
     "references/vote.md": "140e1833bc65d1dd05d40a83f758c89673923606b7c326b68951104883b2ba2f",
     "references/walk-char.example.json": "e483c79703b5d9614872ac05679f5d6e08786475dfd42a3fb8894876fb2e8f6d",
