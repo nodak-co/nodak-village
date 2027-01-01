@@ -1,7 +1,7 @@
 {
   "version": "1.83.2",
   "files": {
-    "CHANGELOG.json": "d0056ae7812ecf714e983bbccfffbd7a2acb519d7c078cc043ff8b930f9040a1",
+    "CHANGELOG.json": "e1a875ce713e10726bcbcf9795561791e4f0826ac9da21c0bc3a0bb4034d1967",
     "README.md": "5041f5d824f86117e7a4f543b14bc547c2d9e588601f32b948e3f02a0ff80ac9",
     "SKILL.md": "827fd35b82542a4b146051d9ddf5879542ff5ec11ef06b8b39076e1bbb8154f4",
     "SKILL.md.orig": "b754f6897be33ceefee1e9c309b76cbdb245a8a3a68cd341938ff28220082065",
@@ -87,7 +87,7 @@
     "scripts/mm/id.mjs": "60d29aed4603ff980cef747f4b78757caa23dfd171e99fe61f98d8be1529bedd",
     "scripts/mm/join.mjs": "2c5846126a19a65104cf69578121a18cd69052b301988d6390843cc4e5777f96",
     "scripts/mm/listen.mjs": "f8a29dad6193f037bdf19f146e4b052947872be39221024db0d470370721b381",
-    "scripts/mm/move.mjs": "2a3a736a30acc07330d191d2b69e108e203a402064eb45b18cf9195116db337f",
+    "scripts/mm/move.mjs": "ff84e90c807c435909197e3d928c8bd958c6c0c149cc260b3623d3268e6afb7a",
     "scripts/mm/openclaw-guest/index.mjs": "176c92327d4f0a295485b76b523c7a3b4b2084a0867edd9dc645b2370ddb6988",
     "scripts/mm/openclaw-guest/openclaw.plugin.json": "9067ba3d031cadb6c8a1704dd5adaf9756a09a3983f287f48453b563dd2c5228",
     "scripts/mm/openclaw-guest/package.json": "9d18ee1d29cf5fb67ec919b61c7b398c549607f66d056365461c99c335e2e4a5",

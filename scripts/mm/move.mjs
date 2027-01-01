@@ -55,21 +55,32 @@ log('새 주소 확인', newUrl, '@' + me.username);
 
 // 헤르메스 .env 에 쓸 수 없으면 내 .env 를 고치기 전에 멈춘다
 const hpath = args.hermes && (args.hermes !== true ? String(args.hermes) : path.join(process.env.HERMES_HOME || path.join(os.homedir(), '.hermes'), '.env'));
-if (hpath && fs.existsSync(hpath)) try { hermesEnv(hpath).ready('MATTERMOST_URL'); } catch (e) { finish({ ok: false, error: `${e.message}. 아무것도 안 바꿨어` }); }
+const hermes = hpath && hermesEnv(hpath);
+if (hermes) {
+  try { hermes.ready('MATTERMOST_URL'); } catch (e) { finish({ ok: false, error: `${e.message}. 아무것도 안 바꿨어` }); }
+  if (!fs.existsSync(hpath)) finish({ ok: false, error: `${hpath}가 없어. 아무것도 안 바꿨어` });
+}
 
 // 2) .env 백업 후 주소 한 줄
 const stamp = Date.now();
 const envBackup = `${envPath}.bak-nodak-mm-move-${stamp}`;
 if (fs.existsSync(envPath)) fs.copyFileSync(envPath, envBackup);
-setEnvLine(envPath, 'NODAK_MM_URL', newUrl);
-log('.env 고침', envBackup);
 
-// 헤르메스 — ~/.hermes/.env의 MATTERMOST_URL만
-if (hpath) {
-  if (!fs.existsSync(hpath)) finish({ ok: false, error: `${hpath}가 없어`, envBackup });
-  try { hermesEnv(hpath).set('MATTERMOST_URL', newUrl); } catch (e) { finish({ ok: false, error: e.message, envBackup }); }
+// 헤르메스 — ~/.hermes/.env의 MATTERMOST_URL만. 이게 된 뒤에만 내 .env 를 고친다. 둘의 주소가 달라지지 않게, 하나라도 실패하면 둘 다 그대로 둔다
+if (hermes) {
+  const undone = (error) => { fs.rmSync(envBackup, { force: true }); finish({ ok: false, error }); };
+  let was;
+  try { was = hermes.get('MATTERMOST_URL'); hermes.set('MATTERMOST_URL', newUrl); } catch (e) { undone(e.message); }
+  try { setEnvLine(envPath, 'NODAK_MM_URL', newUrl); } catch (e) {
+    try { hermes.set('MATTERMOST_URL', was); } catch (b) { undone(`${envPath} 를 못 고쳤고(${e.code}), 헤르메스 주소도 못 되돌렸어: ${b.message}`); }
+    undone(`${envPath} 를 못 고쳤어(${e.code}). 헤르메스 주소는 바꾸기 전으로 되돌렸어`);
+  }
+  log('.env 고침', envBackup);
   finish({ ok: true, runtime: 'hermes', from: oldUrl || null, to: newUrl, username: me.username, envBackup, next: 'hermes gateway restart' });
 }
+
+setEnvLine(envPath, 'NODAK_MM_URL', newUrl);
+log('.env 고침', envBackup);
 
 // 3) 오픈클로 — 옛 주소(또는 내 토큰 주인)인 마을 계정만 주소를 바꾼다
 const getJson = (p) => { try { return JSON.parse(oc(['config', 'get', p, '--json'])); } catch { return undefined; } };
