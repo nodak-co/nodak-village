@@ -208,7 +208,33 @@ for (const [mode, path_] of Object.entries(BOTH)) {
     const mine = `NODAK_MM_URL=${URL_}/old\nNODAK_MM_TOKEN=tok`; fs.writeFileSync(`${h}/bot`, mine);
     const m = await node(h, [path.join(ROOT, "scripts/mm/move.mjs"), "--env", `${h}/bot`, "--url", URL_, "--hermes"], path_); assert.equal(m.code, 1, m.o); assert.match(m.o, /다른 헤르메스 봇/); assert.equal(env0(alpha), text); assert.equal(fs.readFileSync(`${h}/bot`, "utf8"), mine);
   });
+  const moved = async (h, env = path_) => { // 봇의 .env 는 헤르메스 집 밖 제 폴더에 둔다
+    const dir = `${h}-bot`, was = `NODAK_MM_URL=${URL_}/old\nNODAK_MM_TOKEN=tok`, bot = `${dir}/.env`; fs.mkdirSync(dir, { recursive: true }); if (!fs.existsSync(bot)) fs.writeFileSync(bot, was);
+    const r = await node(h, [path.join(ROOT, "scripts/mm/move.mjs"), "--env", bot, "--url", URL_, "--hermes"], env);
+    return { ...r, was, now: fs.readFileSync(bot, "utf8"), copies: fs.readdirSync(dir).filter((f) => f !== ".env").map((f) => fs.readFileSync(`${dir}/${f}`, "utf8")), dir };
+  };
+  const OLD = `MATTERMOST_URL=${URL_}/old\n`;
+  test(`주소 바꾸기가 헤르메스에서 멈추면 봇의 .env 도 그대로고 백업도 안 남긴다 (${mode})`, async () => {
+    const STOPS = { "링크가 가리키는 폴더가 없음": (h) => fs.symlinkSync("missing/.env", `${h}/.env`), "링크가 가리키는 파일이 아직 없음": (h) => fs.symlinkSync(`${h}-own.env`, `${h}/.env`), ".env 가 없음": () => {} };
+    for (const [name, make] of Object.entries(STOPS)) {
+      const { h } = pair(); make(h); const r = await moved(h); assert.equal(r.code, 1, `${name}: ${r.o}`); assert.equal(r.now, r.was, name); assert.deepEqual(r.copies, [], name); assert.ok(!fs.existsSync(`${h}/.env`), name); assert.match(r.o, /RESULT .*아무것도 안 바꿨어/);
+    }
+  });
+  test(`봇의 .env 를 못 고치면 헤르메스 주소도 되돌린다 (${mode})`, { skip: process.getuid?.() === 0 }, async () => {
+    const { h } = pair(); fs.writeFileSync(`${h}/.env`, OLD); fs.mkdirSync(`${h}-bot`); fs.writeFileSync(`${h}-bot/.env`, `NODAK_MM_URL=${URL_}/old\nNODAK_MM_TOKEN=tok`, { mode: 0o400 });
+    const r = await moved(h); assert.equal(r.code, 1, r.o); assert.equal(r.now, r.was); assert.deepEqual(r.copies, []); assert.equal(env0(h), OLD); assert.match(r.o, /RESULT .*되돌렸어/);
+  });
+  test(`일반 파일과 이 봇만 쓰는 링크는 전처럼 주소가 바뀐다 (${mode})`, async () => {
+    for (const link of [false, true]) {
+      const { h } = pair(), file = link ? `${h}-own.env` : `${h}/.env`; fs.writeFileSync(file, OLD); if (link) fs.symlinkSync(file, `${h}/.env`);
+      const r = await moved(h); assert.equal(r.code, 0, r.o); assert.equal(r.now, `NODAK_MM_URL=${URL_}\nNODAK_MM_TOKEN=tok`); assert.deepEqual(r.copies, [r.was]); assert.equal(env0(h), `MATTERMOST_URL=${URL_}\n`); assert.equal(isLink(`${h}/.env`), link);
+    }
+  });
 }
+test("헤르메스가 새 주소를 거절하면 봇의 .env 도 그대로고 백업도 안 남긴다", async () => {
+  const old = `${URL_}/old`, h = home({ MATTERMOST_URL: old }, { "set MATTERMOST_URL": [1, "denied"] }), was = `NODAK_MM_URL=${old}\nNODAK_MM_TOKEN=tok`; fs.mkdirSync(`${h}-bot`); fs.writeFileSync(`${h}-bot/.env`, was);
+  const r = await node(h, [path.join(ROOT, "scripts/mm/move.mjs"), "--env", `${h}-bot/.env`, "--url", URL_, "--hermes"]); assert.equal(r.code, 1, r.o); assert.match(r.o, /MATTERMOST_URL 를 못 넣었어/); assert.equal(fs.readFileSync(`${h}-bot/.env`, "utf8"), was); assert.deepEqual(fs.readdirSync(`${h}-bot`), [".env"]); assert.equal(store(h).MATTERMOST_URL, old);
+});
 test("매터모스트 연결도 링크가 다른 봇의 .env 면 설정을 하나도 안 바꾼다", async () => {
   const { h, alpha } = pair(); fs.symlinkSync("profiles/alpha/.env", `${h}/.env`);
   const r = await connect(h, BOTH["명령 있음"]); assert.equal(r.code, 1, r.o); assert.match(r.o, /다른 헤르메스 봇/); assert.equal(env0(alpha), ALPHA); assert.ok(!fs.existsSync(`${h}/config.json`)); assert.ok(!r.o.includes("newtoken"));
