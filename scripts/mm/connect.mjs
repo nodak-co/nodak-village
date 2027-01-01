@@ -102,7 +102,7 @@ if (args.hermes) {
   // 이미 다른 토큰이 있으면 같은 봇의 다시 연결일 때만 바꾼다. 다른 봇의 연결을 끊지 않게. 그 토큰은 그 토큰이 쓰던 서버에만 묻는다
   const had = val('MATTERMOST_TOKEN');
   if (had && had !== token) {
-    const whois = makeWhois(), at = String(oldUrl || urls[0] || url);
+    const whois = makeWhois(), at = String(oldUrl || urls[0] || ''); // 쓰던 주소를 모르면 아무 데도 안 묻는다
     const [now, before] = await Promise.all([whois({ url, token }), at ? whois({ url: at, token: had }) : undefined]);
     if (now && before && now !== before) finish({ ok: false, error: '이 헤르메스에는 이미 다른 봇의 매터모스트 토큰이 있어. 그대로 붙이면 그 봇의 연결이 끊겨. 아무것도 안 바꿨어. 내 헤르메스 집(프로필)이 맞는지 보고, 그 집의 .env 를 --hermes 뒤에 적어 줘.' });
     if ((!now || !before) && !args.replace) finish({ ok: false, error: '이 헤르메스에 이미 있는 매터모스트 토큰이 누구 것인지 확인하지 못했어 (만료됐거나 서버가 대답하지 않아). 아무것도 안 바꿨어. 잠시 뒤 다시 해 보고, 그래도 같으면 양육자에게 보여 줘. 이 봇의 옛 토큰이 맞다고 양육자가 확인했을 때만 --replace 를 붙여서 다시 해 줘.' });

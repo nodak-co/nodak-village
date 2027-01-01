@@ -32,7 +32,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
     [BOT]: { id: BOT, username: 'otherbot', is_bot: true },
   };
   users[ownerId] ??= { id: ownerId, username: 'keeper' };
-  const posts = [], writes = [];
+  const posts = [], writes = [], auths = [];
   for (let i = 1; i <= 4; i++) users[`human-${i}`] = { id: `human-${i}`, username: `human${i}` };
   const lookup = { fail: null, count: 0 };
   let clock = 1000, sock; const socks = new Set();
@@ -43,6 +43,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
     q.on('data', (d) => { raw += d; }).on('end', () => {
       const send = (o, code = 200) => { r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
       const [p] = q.url.replace('/api/v4', '').split('?');
+      auths.push(q.headers.authorization ?? '');
       if (q.method !== 'GET') writes.push(`${q.method} ${p}`);
       let m;
       if (p === '/users/me') return send(/OTHER$/.test(q.headers.authorization) ? users[BOT] : users[ME]);
@@ -102,7 +103,7 @@ export async function village({ cli = ['--cli', 'claude'], ownerId = OWNER, clau
   const answers = () => posts.filter((p) => p.user_id === ME);
 
   return {
-    alive: () => child.exitCode === null, send, answers, drop: () => sock.destroy(), log: () => log, writes: () => writes,
+    alive: () => child.exitCode === null, send, answers, drop: () => sock.destroy(), log: () => log, writes: () => writes, /** 이 서버가 받은 Authorization 값들 */ auths: () => auths,
     /** 시계를 앞당긴다 */
     skip: (ms) => fs.writeFileSync(path.join(lab, 'clock'), String(ms)),
     /** 보낸 글을 모두 살펴보고 답이 더 늘지 않을 때까지 기다린 뒤 답 개수 */

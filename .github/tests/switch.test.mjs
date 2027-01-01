@@ -369,6 +369,17 @@ describe('connect.mjs --hermes 는 헤르메스가 읽은 값으로 본다', { c
     const current = at(t), text = t.hermesEnv().replaceAll('placeholder', current); fs.writeFileSync(path.join(t.hh, '.env'), text); const c = t.hermesConfig(); c['platforms.mattermost.extra.url'] = current; fs.writeFileSync(path.join(t.hh, 'config.json'), JSON.stringify(c));
     const r = await hook(t); assert.equal(r.ok, true, r.o); assert.equal(line(t.hermesEnv(), 'MATTERMOST_TOKEN'), SECRETS.token);
   });
+  const sentOld = (t) => t.auths().filter((x) => x.includes('X-OTHER'));
+  it('config.yaml 주소는 입주 열쇠와 같고 .env 주소만 다르면 기존 토큰을 입주 열쇠의 서버로 보내지 않는다', { start: 'none', hermes: { env: 'MATTERMOST_URL=http://127.0.0.1:1\nMATTERMOST_TOKEN=X-OTHER\n' } }, async (t) => {
+    fs.writeFileSync(path.join(t.hh, 'config.json'), JSON.stringify({ 'platforms.mattermost.extra.url': at(t) })); const was = [t.hermesEnv(), JSON.stringify(t.hermesConfig())];
+    for (const more of [[], ['--replace']]) { const r = await hook(t, ...more); assert.equal(r.ok, false, r.o); assert.match(r.error, /주소가.*달라/); assert.deepEqual([t.hermesEnv(), JSON.stringify(t.hermesConfig())], was); }
+    assert.deepEqual(sentOld(t), []); assert.deepEqual(t.writes(), []);
+  });
+  it('기존 토큰의 주소가 어디에도 없으면 입주 열쇠의 서버로 보내지 않고 멈춘다. --replace 로 바꿀 때도 안 보낸다', { start: 'none', hermes: { env: 'MATTERMOST_TOKEN=X-OTHER\n' } }, async (t) => {
+    const was = t.hermesEnv(), r = await hook(t); assert.equal(r.ok, false, r.o); assert.match(r.error, /누구 것인지 확인하지 못했어/); assert.equal(t.hermesEnv(), was); assert.deepEqual(t.hermesConfig(), {}); assert.deepEqual(t.writes(), []);
+    assert.ok(t.auths().some((x) => x.includes(SECRETS.token)), '새 토큰은 물어봤어야 기록이 맞다'); assert.deepEqual(sentOld(t), []);
+    const ok = await hook(t, '--replace'); assert.equal(ok.ok, true, ok.o); assert.equal(line(t.hermesEnv(), 'MATTERMOST_TOKEN'), SECRETS.token); assert.deepEqual(sentOld(t), []);
+  });
   it('config.yaml에만 다른 봇의 토큰이 있으면 DM 전에 멈춘다', { start: 'none', hermes: { config: { 'platforms.mattermost.token': 'X-OTHER' } } }, async (t) => {
     const was = [t.hermesEnv(), JSON.stringify(t.hermesConfig())], r = await t.node('connect.mjs', ['--env', './.env', '--hermes', path.join(t.hh, '.env')]); assert.equal(r.ok, false, r.o); assert.match(r.error, /config\.yaml.*다른 봇/); assert.deepEqual([t.hermesEnv(), JSON.stringify(t.hermesConfig())], was); assert.deepEqual(t.writes(), []); assert.deepEqual(t.posted(), []);
   });
