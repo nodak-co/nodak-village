@@ -294,23 +294,48 @@ test("봇의 .env 를 쓰다 프로그램이 죽어도 백업이 남고, 다시 
   const again = await broken(h, () => ({})); assert.equal(again.code, 1); assert.ok(again.result.error.includes(r.left[0]), again.o);
   fs.copyFileSync(r.left[0], r.bot); assert.equal((await broken(h, () => ({}))).code, 0); assert.equal(store(h).MATTERMOST_URL, URL_);
 });
-test("오픈클로 봇의 주소 바꾸기는 전과 같다 — 되면 두 주소가 바뀌고, 검증에 실패하면 오픈클로 설정만 되돌린다", async () => {
-  for (const ok of [true, false]) {
-    const h = home(), dir = `${h}-bot`, cfg = `${h}/openclaw.json`, before = JSON.stringify({ village: { baseUrl: OLDURL }, work: { baseUrl: "https://work.example" } }); fs.mkdirSync(dir); fs.mkdirSync(`${h}/bin`); fs.writeFileSync(cfg, before); fs.writeFileSync(`${h}-own.env`, BOT, { mode: 0o600 }); fs.symlinkSync(`${h}-own.env`, `${dir}/.env`);
-    fs.writeFileSync(`${h}/bin/openclaw`, `#!${process.execPath}
-const fs = require("fs"), a = process.argv.slice(2).join(" "), f = ${JSON.stringify(cfg)}, all = JSON.parse(fs.readFileSync(f));
-if (a === "config file") console.log(f);
-else if (a.startsWith("config get")) console.log(JSON.stringify(all));
-else if (a.startsWith("config patch")) { const p = JSON.parse(fs.readFileSync(0)).channels.mattermost.accounts; if (!a.includes("--dry-run")) { for (const k in p) Object.assign(all[k], p[k]); fs.writeFileSync(f, JSON.stringify(all)); if (${!ok}) { console.error("invalid"); process.exit(1); } } }
+// 오픈클로 쪽: 설정이 된 뒤에만 봇의 .env 를 고친다. how = 가짜 오픈클로가 멈추는 자리
+const ocMove = async (how, { accounts = { village: { baseUrl: OLDURL }, work: { baseUrl: "https://work.example" } }, cut = 0, prep = () => {} } = {}) => {
+  const h = home(), dir = `${h}-bot`, cfg = `${h}/openclaw.json`, before = JSON.stringify(accounts), own = `${h}-own.env`; fs.mkdirSync(dir); fs.mkdirSync(`${h}/bin`); fs.writeFileSync(cfg, before); fs.writeFileSync(own, BOT, { mode: 0o600 }); fs.symlinkSync(own, `${dir}/.env`);
+  fs.writeFileSync(`${h}/bin/openclaw`, `#!${process.execPath}
+const fs = require("fs"), a = process.argv.slice(2).join(" "), f = ${JSON.stringify(cfg)}, how = ${JSON.stringify(how)}, all = JSON.parse(fs.readFileSync(f)), no = () => { console.error("invalid"); process.exit(1); };
+if (a === "config file") how === "nofile" ? no() : console.log(f);
+else if (a.startsWith("config get")) how === "noread" ? no() : console.log(JSON.stringify(all));
+else if (a.startsWith("config patch")) { const p = JSON.parse(fs.readFileSync(0)).channels.mattermost.accounts; if (a.includes("--dry-run")) { if (how === "dry") no(); } else { for (const k in p) Object.assign(all[k], p[k]); fs.writeFileSync(f, JSON.stringify(all)); if (how === "patch") no(); } }
 else console.log("Mattermost village connected");`, { mode: 0o755 });
-    fs.writeFileSync(`${T}/now.mjs`, "const t = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => t(f, ms === 15000 ? 0 : ms, ...a);");
-    const r = await node(h, ["--import", pathToFileURL(`${T}/now.mjs`).href, path.join(ROOT, "scripts/mm/move.mjs"), "--env", `${dir}/.env`, "--url", URL_], { PATH: `${h}/bin:/usr/bin:/bin` }), result = JSON.parse(/^RESULT (.*)$/m.exec(r.o)[1]);
-    assert.equal(r.code, ok ? 0 : 1, r.o); assert.equal(fs.readFileSync(`${h}-own.env`, "utf8"), BOT.replace(OLDURL, URL_)); assert.ok(isLink(`${dir}/.env`)); assert.equal(fs.statSync(`${h}-own.env`).mode & 0o777, 0o600);
-    assert.equal(fs.readFileSync(result.envBackup, "utf8"), BOT); assert.equal(fs.statSync(result.envBackup).mode & 0o777, 0o600); assert.equal(fs.readFileSync(cfg, "utf8"), ok ? before.replace(OLDURL, URL_) : before);
-  }
+  fs.writeFileSync(`${T}/now.mjs`, "const t = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => t(f, ms === 15000 ? 0 : ms, ...a);"); const undo = prep(own);
+  const r = await node(h, ["--import", pathToFileURL(`${T}/now.mjs`).href, "--import", pathToFileURL(`${T}/cut.mjs`).href, path.join(ROOT, "scripts/mm/move.mjs"), "--env", `${dir}/.env`, "--url", URL_], { PATH: `${h}/bin:/usr/bin:/bin`, CUT: JSON.stringify({ writes: { [`${dir}/.env`]: cut } }) }); undo?.();
+  assert.ok(isLink(`${dir}/.env`)); assert.equal(fs.statSync(own).mode & 0o777, 0o600); assert.ok(!r.o.includes("dk_bot"));
+  return { ...r, before, cfg: fs.readFileSync(cfg, "utf8"), now: fs.readFileSync(own, "utf8"), left: fs.readdirSync(dir).filter((f) => f !== ".env").map((f) => `${dir}/${f}`), result: JSON.parse((/^RESULT (.*)$/m.exec(r.o) || [])[1] || "null") };
+};
+test("오픈클로 봇의 주소 바꾸기가 되면 두 주소가 바뀌고 백업이 남는다", async () => {
+  const r = await ocMove("ok"); assert.equal(r.code, 0, r.o); assert.equal(r.now, BOT.replace(OLDURL, URL_)); assert.equal(r.cfg, r.before.replace(OLDURL, URL_));
+  assert.equal(fs.readFileSync(r.result.envBackup, "utf8"), BOT); assert.equal(fs.statSync(r.result.envBackup).mode & 0o777, 0o600);
 });
+for (const [how, opts] of [["patch"], ["dry"], ["nofile"], ["noread"], ["계정 없음", { accounts: { work: { baseUrl: "https://work.example" } } }], ["봇의 .env 를 쓰다 끊김", { cut: 1 }],
+  ...(process.getuid?.() === 0 ? [] : [["봇의 .env 가 읽기만 됨", { prep: (f) => { fs.chmodSync(f, 0o400); return () => fs.chmodSync(f, 0o600); } }]])])
+  test(`오픈클로 봇의 주소 바꾸기가 실패하면 봇의 .env 와 오픈클로 설정이 모두 그대로다: ${how}`, async () => { const r = await ocMove(how, opts); intact(r); assert.equal(r.cfg, r.before); });
+test("오픈클로 봇의 .env 를 쓰다 끊기고 되돌리지도 못하면 백업 위치를 알린다", async () => { const r = await ocMove("ok", { cut: 2 }); rescued(r); assert.equal(r.cfg, r.before); });
+
 test("매터모스트 연결도 링크가 다른 봇의 .env 면 설정을 하나도 안 바꾼다", async () => {
   const { h, alpha } = pair(); fs.symlinkSync("profiles/alpha/.env", `${h}/.env`);
   const r = await connect(h, BOTH["명령 있음"]); assert.equal(r.code, 1, r.o); assert.match(r.o, /다른 헤르메스 봇/); assert.equal(env0(alpha), ALPHA); assert.ok(!fs.existsSync(`${h}/config.json`)); assert.ok(!r.o.includes("newtoken"));
   fs.rmSync(`${h}/.env`); assert.equal((await connect(h, BOTH["명령 있음"])).code, 0); assert.match(env0(h), /^MATTERMOST_TOKEN=newtoken$/m); assert.equal(env0(alpha), ALPHA);
+});
+// ── config.yaml 이 링크인 집 ── 관리자 명단을 넣을 때만 그 파일을 고친다
+const CONF = '{"model":"alpha"}';
+const SAMECONF = {
+  "프로필의 config.yaml": ({ h, alpha }) => { fs.writeFileSync(`${alpha}/config.yaml`, CONF); fs.symlinkSync("profiles/alpha/config.yaml", `${h}/config.yaml`); return `${alpha}/config.yaml`; },
+  "링크 두 번": ({ h, alpha }) => { fs.writeFileSync(`${alpha}/config.yaml`, CONF); fs.symlinkSync("profiles/alpha/config.yaml", `${h}/hop`); fs.symlinkSync("hop", `${h}/config.yaml`); return `${alpha}/config.yaml`; },
+  "둘 다 같은 바깥 파일": ({ h, alpha }) => { const out = `${h}-shared.yaml`; fs.writeFileSync(out, CONF); for (const d of [h, alpha]) fs.symlinkSync(out, `${d}/config.yaml`); return out; },
+};
+for (const [name, make] of Object.entries(SAMECONF)) test(`config.yaml 이 다른 봇의 것이면 관리자 명단을 안 넣고 멈춘다: ${name}`, async () => {
+  const p = pair(), other = make(p); fs.writeFileSync(`${p.h}/.env`, "MODEL_KEY=secret\n");
+  const r = await connect(p.h, BOTH["명령 있음"]); assert.equal(r.code, 1, r.o); assert.equal(fs.readFileSync(other, "utf8"), CONF); assert.equal(env0(p.h), "MODEL_KEY=secret\n"); assert.ok(r.o.includes(other), r.o); assert.match(r.o, /RESULT .*링크/); assert.ok(!r.o.includes("newtoken"));
+  fs.rmSync(`${p.h}/config.yaml`); fs.writeFileSync(`${p.h}/config.yaml`, CONF); const again = await connect(p.h, BOTH["명령 있음"]); assert.equal(again.code, 0, again.o); assert.equal(fs.readFileSync(other, "utf8"), CONF); assert.ok(fs.readFileSync(`${p.h}/config.yaml`, "utf8").includes(OWNER));
+});
+test("config.yaml 을 고칠 일이 없거나 이 봇만 쓰는 파일이면 링크여도 전처럼 연결한다", async () => {
+  const both = JSON.stringify({ "mattermost.allow_admin_from": [OWNER], "mattermost.group_allow_admin_from": [OWNER] }), shared = pair(); fs.writeFileSync(`${shared.alpha}/config.yaml`, both); fs.symlinkSync("profiles/alpha/config.yaml", `${shared.h}/config.yaml`);
+  const r = await connect(shared.h, BOTH["명령 있음"]); assert.equal(r.code, 0, r.o); assert.equal(fs.readFileSync(`${shared.alpha}/config.yaml`, "utf8"), both);
+  for (const own of [({ h }) => `${h}-own.yaml`, ({ h }) => `${h}/own.yaml`]) { const p = pair(), f = own(p); fs.writeFileSync(f, CONF); fs.symlinkSync(f, `${p.h}/config.yaml`); const o = await connect(p.h, BOTH["명령 있음"]); assert.equal(o.code, 0, o.o); assert.ok(fs.readFileSync(f, "utf8").includes(OWNER)); assert.ok(isLink(`${p.h}/config.yaml`)); }
 });
