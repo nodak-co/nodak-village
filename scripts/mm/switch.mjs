@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { profileArgs } from '../_hermes.mjs';
+import { linkEnd, ownConfig, ownEnv, ownOpenclawEnv, profileArgs, spotFor } from '../_hermes.mjs';
 import { PLUGIN, lockFor, patchConfig, readConfig, readVillage, tooOld, twins } from './guest-guard.mjs';
 import { accountKey, makeWhois } from './openclaw-guest/index.mjs';
 import { oddKeys } from './env-file.mjs';
@@ -41,7 +41,18 @@ function readEnv(file, names) {
   return text;
 }
 const KEYS = 'NODAK_\\w+|VILLAGE_KEY|DIARY_KEY';
-const writeEnv = (file, text) => { const at = real(file), tmp = `${at}.nodak-${process.pid}`; fs.writeFileSync(tmp, text, { mode: 0o600 }); fs.renameSync(tmp, at); };
+const endOf = (p) => { try { return linkEnd(p); } catch { return path.resolve(p); } }; // 아직 없는 파일을 가리키는 링크도 끝까지 따라간다. 링크를 지우고 새 파일을 만들지 않게
+const writeEnv = (file, text) => {
+  const at = endOf(file), tmp = `${at}.nodak-${process.pid}`;
+  try { fs.writeFileSync(tmp, text, { mode: 0o600 }); fs.renameSync(tmp, at); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; } // 새 파일에는 토큰과 열쇠가 들어 있다
+};
+/** writeEnv 로 고칠 수 있는 이 봇의 .env 인지 바꾸기 전에 본다. 안 되면 되돌리기도 안 되어 예전 듣기가 꺼진 채 남는다. own 은 다른 봇의 파일이면 던진다 */
+function checkSeat(file, own) {
+  let end; try { end = own(file); spotFor(file, end); } catch (e) { stop(`${e.message}.`); }
+  try { fs.accessSync(path.dirname(end), fs.constants.W_OK); } catch { stop(`${path.dirname(end)} 에 쓸 수 없어서 ${file} 을 고칠 수 없어. 권한이나 잠금을 봐 줘.`); }
+  // 파일이 읽기만 되는 것(EACCES)은 바꿔치기할 수 있어서 괜찮다. 맥에서 잠근 파일(EPERM)은 바꿔치기도 안 된다
+  try { fs.accessSync(end, fs.constants.W_OK); } catch (e) { if (e.code === 'EPERM') stop(`${end} 이 잠겨 있어서 고칠 수 없어. 맥이면 Finder 의 「정보 가져오기」에서 「잠금」을 푼 뒤 다시 해 줘.`); }
+}
 const lineIn = (text, k) => (text.match(new RegExp(`^${k}=.*$`, 'm')) || [])[0];
 const putLine = (text, k, line) => (lineIn(text, k) === undefined ? `${text}${text && !text.endsWith('\n') ? '\n' : ''}${line}\n` : text.replace(new RegExp(`^${k}=.*$`, 'm'), () => line));
 /** .env 에 값을 넣는다. 이미 같은 값인 줄은 그대로 둔다 */
@@ -56,10 +67,12 @@ function linesOf(file, keys) {
   return { made: !fs.existsSync(file), open: Boolean(text) && !text.endsWith('\n'), lines: Object.fromEntries(keys.map((k) => [k, /TOKEN|PASSWORD|KEY/.test(k) && valueIn(text, k) ? true : lineIn(text, k) ?? null])) };
 }
 function restoreLines(file, { made, open, lines }, keys = Object.keys(lines)) {
-  let text = readText(file);
+  const now = readText(file);
+  let text = now;
   for (const k of keys) if (lines[k] === null) text = text.replace(new RegExp(`^${k}=.*\\n?`, 'gm'), ''); else if (lines[k] !== true) text = putLine(text, k, lines[k]);
-  if (made && !text) return fs.rmSync(file, { force: true });
-  writeEnv(file, open ? text.replace(/\n$/, '') : text);
+  if (made && !text) return fs.rmSync(endOf(file), { force: true });
+  if (open) text = text.replace(/\n$/, '');
+  if (text !== now) writeEnv(file, text); // 넣기 전에 막혔으면 되돌릴 것이 없다
 }
 
 let started = false, token = ''; // started = 바꾸기 시작했나
@@ -252,12 +265,14 @@ const hermes = {
     const home = hermesHome(), h = hermesAt(home), profiles = profilesOf(home);
     if (!fs.existsSync(home)) stop(`${home} 가 없어. 헤르메스를 한 번 켜서 설정을 마친 뒤 다시 해 줘.`);
     if (!args.home && !process.env.HERMES_HOME && profiles.length) stop(`헤르메스 봇이 여럿이야. 어느 봇으로 바꿀지 양육자에게 묻고 --home 으로 알려 줘: ${[home, ...profiles].join(', ')}.`);
+    checkSeat(h.file, ownEnv);
     let written, admin; try { written = mattermostSettings(h.get, home); admin = Object.fromEntries(ADMIN.map((k) => [k, h.get(k, '--json')])); } catch { stop('헤르메스 설정을 못 읽었어. 이 컴퓨터에서 hermes config get model 이 되는지 봐 줘.'); }
     const text = readEnv(h.file, 'MATTERMOST_\\w+|GATEWAY_ALLOW\\w+'), val = (k) => valueIn(text, k), theirs = val('MATTERMOST_TOKEN');
     if (theirs === token) stop('이 헤르메스에는 이미 이 봇의 매터모스트 토큰이 있어. 예전 듣기와 같이 답하고 있을 수 있어. 양육자에게 보여 주고, 헤르메스의 .env 에서 MATTERMOST_TOKEN 줄을 빼고 헤르메스를 다시 켠 뒤 다시 해 줘.');
     if (theirs || written('token').length || h.online()) stop('이 헤르메스에는 이미 다른 매터모스트 계정이나 이 봇의 다른 토큰이 있어.');
     if (written('url').some((x) => x !== url)) stop('이 헤르메스의 설정(config.yaml)에 다른 매터모스트 주소가 있어. 헤르메스는 그 주소를 먼저 써. 양육자에게 보여 주고 뺀 뒤 다시 해 줘.');
     if (Object.values(admin).some((x) => !x.includes(ownerId) && /\b[a-z0-9]{26}\b/.test(x))) stop('이 헤르메스의 매터모스트 관리자 명단에 이미 다른 사람이 있어. 양육자에게 보여 주고 고친 뒤 다시 해 줘.');
+    if (Object.values(admin).some((x) => !x.includes(ownerId))) try { ownConfig(home); } catch (e) { stop(`${e.message}.`); }
     checkEnv(h.file);
     // 헤르메스는 허용된 사람에게 도구와 기억을 모두 연다. 양육자 말고 들어올 길이 하나라도 있으면 안 붙인다
     const ids = (k) => people(val(k)) ?? stop(`${h.file} 의 ${k} 에 적힌 명단을 읽을 수 없어서 누구에게 열려 있는지 몰라. 양육자에게 보여 주고 ID 를 쉼표로 나눠 적은 뒤 다시 해 줘.`), yes = (k) => /^(1|true|yes|on)$/i.test(val(k));
@@ -317,6 +332,8 @@ const openclaw = {
     if (!bot) stop(`오픈클로에 ${args.agent} 라는 봇이 없어: ${bots.map((b) => b.id).join(', ')}.`);
     if (!bot.workspace || !fs.existsSync(bot.workspace)) stop(`오픈클로 봇 ${bot.id} 의 작업 폴더를 못 찾았어. 오픈클로에서 한 번 말을 건 뒤 다시 해 줘.`);
     const file = path.join(real(bot.workspace), '.env');
+    const others = bots.map((b) => b.workspace).filter((w) => w && real(w) !== path.dirname(file));
+    checkSeat(file, (f) => ownOpenclawEnv(f, () => (others.length ? [...others, path.join(os.homedir(), '.openclaw')] : []))); // ~/.openclaw/.env 는 오픈클로의 모든 봇이 같이 쓴다
     checkEnv(file);
     // 오픈클로는 ~/.openclaw/.env 를 모든 봇의 환경변수로 넣고, village-api.mjs 는 환경변수를 봇 폴더의 열쇠보다 먼저 읽는다
     const shared = path.join(os.homedir(), '.openclaw/.env'), theirs = keyIn(readEnv(shared, 'VILLAGE_KEY|DIARY_KEY'));

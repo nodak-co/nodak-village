@@ -163,6 +163,92 @@ describe('실패하면 예전 듣기가 다시 답한다', { concurrency: 5 }, (
   });
 });
 
+/** 헤르메스 기본 집의 .env 를 to 를 가리키는 링크로 바꾼다 */
+const relink = (t, to) => { fs.rmSync(path.join(t.hh, '.env')); fs.symlinkSync(to, path.join(t.hh, '.env')); };
+describe('헤르메스의 .env 가 링크일 때', { concurrency: 5 }, () => {
+  for (const [name, to] of [['다른 프로필의 .env', 'profiles/alpha/.env'], ['없는 폴더', 'missing/.env']]) it(`${name} 를 가리키면 예전 듣기를 끄기 전에 멈춘다`, {}, async (t) => {
+    const alpha = path.join(t.hh, 'profiles/alpha'), text = 'OPENROUTER_API_KEY=alpha\n'; fs.mkdirSync(alpha, { recursive: true }); fs.writeFileSync(path.join(alpha, '.env'), text); relink(t, to);
+    for (const more of [['--check'], []]) { const r = await t.switch(['--to', 'hermes', '--home', t.hh, ...more]); assert.equal(r.ok, false, r.o); assert.equal(r.changed, false, r.o); assert.match(r.error, /링크/); assert.ok(r.error.includes(path.dirname(to)), r.error); }
+    assert.equal(read(path.join(alpha, '.env')), text); assert.equal(fs.readlinkSync(path.join(t.hh, '.env')), to); assert.deepEqual(t.hermesConfig(), {}); await asBefore(t);
+  });
+  for (const [name, text] of [['/dev/null', null], ['쓸 수 없는 폴더의 없는 파일', ''], ['쓸 수 없는 폴더의 있는 파일', 'OPENROUTER_API_KEY=keep-me\n']]) it(`${name} 를 가리키면 저장할 수 없으니 예전 듣기를 끄기 전에 멈춘다`, {}, async (t) => {
+    const ro = path.join(t.lab, 'ro'), to = text === null ? '/dev/null' : path.join(ro, 'own.env'); fs.mkdirSync(ro); if (text) fs.writeFileSync(to, text); relink(t, to); fs.chmodSync(ro, 0o500);
+    try {
+      for (const more of [['--check'], []]) { const r = await t.switch(['--to', 'hermes', ...more]); assert.equal(r.ok, false, r.o); assert.equal(r.changed, false, r.o); assert.ok(r.error.includes(text === null ? to : ro), r.error); assert.equal(t.listeners().length, 1); }
+      assert.equal(read(to), text ?? ''); assert.equal(fs.readlinkSync(path.join(t.hh, '.env')), to); assert.deepEqual(t.hermesConfig(), {}); await asBefore(t);
+    } finally { fs.chmodSync(ro, 0o700); }
+  });
+  it('읽기만 되는 일반 파일은 전처럼 바꾸고 되돌린다', {}, async (t) => {
+    fs.chmodSync(path.join(t.hh, '.env'), 0o400); const was = t.hermesEnv();
+    const r = await t.switch(['--to', 'hermes']); assert.equal(r.ok, true, r.o); assert.equal(t.hermesOn(), true); assert.equal(line(t.hermesEnv(), 'MATTERMOST_TOKEN'), SECRETS.token);
+    const back = await t.switch(['--back']); assert.equal(back.ok, true, back.o); assert.equal(t.hermesEnv(), was); await asBefore(t);
+  });
+  it('이 봇만 쓰는 바깥 파일이면, 아직 없어도 링크를 그대로 두고 바꾸고 되돌린다', {}, async (t) => {
+    const own = path.join(t.lab, 'own.env'); relink(t, own);
+    const r = await t.switch(['--to', 'hermes']); assert.equal(r.ok, true, r.o); assert.equal(t.hermesOn(), true); assert.equal(fs.readlinkSync(path.join(t.hh, '.env')), own, '링크가 그대로'); assert.equal(line(read(own), 'MATTERMOST_TOKEN'), SECRETS.token);
+    const back = await t.switch(['--back']); assert.equal(back.ok, true, back.o); assert.equal(fs.readlinkSync(path.join(t.hh, '.env')), own); assert.ok(!fs.existsSync(own)); await asBefore(t);
+  });
+});
+
+const LINE = 'OPENROUTER_API_KEY=keep-me\n', root = process.getuid?.() === 0, lock = (f, on) => execFileSync('chflags', [on ? 'uchg' : 'nouchg', f]), left = (dir) => fs.readdirSync(dir).filter((f) => f.startsWith('.env.nodak-'));
+/** --check 도 실제 실행도 아무것도 안 바꾸고 멈추며, 까닭에 where 가 나온다 */
+const refuses = async (t, to, where, more = []) => {
+  const was = all(t); for (const check of [['--check'], []]) { const r = await t.switch(['--to', to, ...more, ...check]); assert.equal(r.ok, false, r.o); assert.equal(r.changed, false, r.o); assert.ok(r.error.includes(where), r.error); assert.equal(t.listeners().length, 1); }
+  assert.deepEqual(all(t), was); await asBefore(t);
+};
+/** 오픈클로에 이 봇(dubu)과 다른 봇(mong)이 산다 */
+const TWO = { openclaw: { config: (s) => { fs.mkdirSync(path.join(s, '../mong')); return { agents: { entries: { dubu: { workspace: s }, mong: { workspace: path.join(s, '../mong') } } } }; } } }, AS = ['--agent', 'dubu'];
+describe('오픈클로의 .env 가 링크거나 저장할 수 없을 때', { concurrency: 5 }, () => {
+  const OTHERS = {
+    '다른 봇의 .env': (t) => [path.join(t.lab, 'mong/.env')], '링크를 두 번 거쳐 다른 봇의 .env': (t) => { const hop = path.join(t.lab, 'hop'); fs.symlinkSync('mong/.env', hop); return [path.join(t.lab, 'mong/.env'), hop]; },
+    '다른 봇도 가리키는 바깥 파일': (t) => { const out = path.join(t.lab, 'out.env'); fs.symlinkSync(out, path.join(t.lab, 'mong/.env')); return [out]; }, '모든 봇이 같이 쓰는 .env': (t) => [path.join(t.home, '.openclaw/.env')], '헤르메스 봇의 .env': (t) => [path.join(t.hh, '.env')],
+  };
+  for (const [name, make] of Object.entries(OTHERS)) for (const there of [true, false]) it(`${name}${there ? '' : ' (아직 없음)'} 를 가리키면 그 파일을 안 바꾼다`, TWO, async (t) => {
+    const [other, via = other] = make(t); if (there) fs.writeFileSync(other, LINE); else fs.rmSync(other, { force: true }); fs.symlinkSync(via, path.join(t.space, '.env'));
+    await refuses(t, 'openclaw', other, AS); assert.equal(read(other), there ? LINE : ''); assert.equal(fs.existsSync(other), there);
+  });
+  it('없는 폴더를 가리키면 멈추고, 폴더를 만들면 된다', {}, async (t) => {
+    fs.symlinkSync('gone/.env', path.join(t.space, '.env')); await refuses(t, 'openclaw', path.join(t.space, 'gone')); fs.mkdirSync(path.join(t.space, 'gone'));
+    const r = await t.switch(['--to', 'openclaw']); assert.equal(r.ok, true, r.o); openclawReady(t);
+  });
+  const OWN = {
+    '일반 파일': (t) => path.join(t.space, '.env'), '읽기만 되는 일반 파일': (t) => { const f = path.join(t.space, '.env'); fs.writeFileSync(f, LINE, { mode: 0o400 }); return f; }, '같은 폴더 안의 파일': (t) => path.join(t.space, 'own.env'), '이 봇만 쓰는 바깥 파일': (t) => path.join(t.lab, 'own.env'),
+  };
+  for (const [name, make] of Object.entries(OWN)) it(`${name}이면 전처럼 바꾸고 되돌린다`, TWO, async (t) => {
+    const file = make(t), env = path.join(t.space, '.env'), link = file !== env; if (!fs.existsSync(file)) fs.writeFileSync(file, LINE); if (link) fs.symlinkSync(file, env);
+    const r = await t.switch(['--to', 'openclaw', ...AS]); assert.equal(r.ok, true, r.o); openclawReady(t); assert.equal(line(read(file), 'NODAK_MM_TOKEN'), SECRETS.token);
+    assert.equal((await t.switch(['--back'])).ok, true); assert.equal(read(file), LINE); assert.equal(fs.lstatSync(env).isSymbolicLink(), link); await asBefore(t);
+  });
+  it('봇이 하나뿐이면 같이 쓰는 .env 를 가리켜도 전처럼 바꾼다', { openclaw: { shared: LINE } }, async (t) => { fs.symlinkSync(path.join(t.home, '.openclaw/.env'), path.join(t.space, '.env')); const r = await t.switch(['--to', 'openclaw']); assert.equal(r.ok, true, r.o); openclawReady(t); });
+  it('작업 폴더가 링크여도 전처럼 바꾼다', {}, async (t) => { fs.renameSync(t.space, `${t.space}-real`); fs.symlinkSync(`${t.space}-real`, t.space); const r = await t.switch(['--to', 'openclaw']); assert.equal(r.ok, true, r.o); openclawReady(t); });
+  it('/dev/null 로 이어지면 예전 듣기를 끄기 전에 멈춘다', {}, async (t) => { fs.symlinkSync('/dev/null', path.join(t.space, '.env')); await refuses(t, 'openclaw', '/dev/null'); });
+  for (const there of [true, false]) test(`쓸 수 없는 작업 폴더면 예전 듣기를 끄기 전에 멈춘다 (.env ${there ? '있음' : '없음'})`, { skip: root }, async () => {
+    const t = await town(there ? { openclaw: { env: LINE } } : {}); fs.chmodSync(t.space, 0o500);
+    try { await refuses(t, 'openclaw', t.space); assert.equal(t.spaceEnv(), there ? LINE : ''); } finally { fs.chmodSync(t.space, 0o700); await t.close(); }
+  });
+});
+describe('쓰다가 막혀도 토큰이 든 조각을 안 남긴다', { concurrency: 4 }, () => {
+  const fileOf = (t, to) => path.join(to === 'hermes' ? t.hh : t.space, '.env'), opts = { openclaw: { env: LINE } };
+  for (const to of ['hermes', 'openclaw']) {
+    test(`맥에서 잠근 ${to} 의 .env 면 예전 듣기를 끄기 전에 멈춘다`, { skip: !MAC }, async () => {
+      const t = await town(opts), file = fileOf(t, to); lock(file, true);
+      try { await refuses(t, to, file); assert.equal(read(file), LINE); assert.deepEqual(left(path.dirname(file)), []); } finally { lock(file, false); await t.close(); }
+    });
+    it(`바꿔치기가 거절되면 ${to} 의 .env 는 그대로고 예전 듣기가 돌아온다`, opts, async (t) => { // 점검을 지나간 뒤에 막힌 경우
+      const file = fileOf(t, to), guard = path.join(t.lab, 'refuse.mjs');
+      fs.writeFileSync(guard, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module'; const go = fs.renameSync; fs.renameSync = (a, b) => { if (b === ${JSON.stringify(file)}) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }); return go(a, b); }; syncBuiltinESMExports();`);
+      const r = await t.switch(['--to', to], { NODE_OPTIONS: `--import=${path.join(HERE, 'fast-clock.mjs')} --import=${guard}` }); assert.equal(r.ok, false, r.o); assert.equal(r.restored, true, r.o);
+      assert.equal(read(file), LINE); assert.deepEqual(left(path.dirname(file)), []); await asBefore(t);
+    });
+  }
+});
+describe('헤르메스의 config.yaml 이 다른 프로필의 것일 때', { concurrency: 2 }, () => {
+  it('양육자를 명단에 넣어야 하면 예전 듣기를 끄기 전에 멈춘다', {}, async (t) => {
+    const alpha = path.join(t.hh, 'profiles/alpha'), other = path.join(alpha, 'config.yaml'); fs.mkdirSync(alpha, { recursive: true }); fs.writeFileSync(other, '{"model":"x"}'); fs.symlinkSync('profiles/alpha/config.yaml', path.join(t.hh, 'config.yaml'));
+    await refuses(t, 'hermes', other, ['--home', t.hh]); assert.equal(read(other), '{"model":"x"}'); assert.equal(t.hermesEnv(), LINE);
+  });
+});
+
 /** 빈 칸은 안 적힌 것과 같다 */
 const squash = (o) => { if (!o || typeof o !== 'object') return o; if (Array.isArray(o)) return o.map(squash); return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, squash(v)]).filter(([, v]) => !(v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length)).sort(([a], [b]) => (a < b ? -1 : 1))); };
 /** 바꾸기가 손대는 파일과 설정 모두. 오픈클로에 깐 이웃 대화 플러그인은 꺼진 채 남긴다 */
