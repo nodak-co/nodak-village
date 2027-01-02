@@ -165,7 +165,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { selfUpdate } from "./_selfupdate.mjs";
-import { hermesEnv, mustWrite, ownOpenclawEnv, saveText, spotFor } from "./_hermes.mjs";
+import { hermesEnv, mustWrite, openclawBots, ownOpenclawEnv, saveText, spotFor } from "./_hermes.mjs";
 
 // 이 명령이 시작한 때. 업데이트를 받고 다시 도는 중이면 받기 전의 때를 _selfupdate.mjs 가 넘겨준다. 이 명령이 부르는 다른 명령에는 안 남긴다
 const STARTED_AT = Number(process.env.VILLAGE_STARTED_AT) || Date.now() - process.uptime() * 1000;
@@ -293,12 +293,9 @@ else fail("사용법: node village-api.mjs setup <열쇠 코드> | talk [reply <
 // 장터 할 일이 있으면 어떤 명령이든 끝에 한 줄 (닿 10/4 — 슬랙에 없는 봇도 주문을 알아채게). 실패해도 조용히 넘어간다
 if (!["inbox", "orders", "my-wants", "house-data", "todo", "talk", "handle-mm"].includes(cmd) && !process.argv.includes("--json")) { await inboxLine(); await pickLine(); if (!(cmd === "me" && a === "greet")) await greetLine(); } // --json 은 출력 그대로 파이프에 넘기게 (shop-sales·shop-data). house-data 는 읽기만이라 장터 할 일 줄(장터 정리가 돎)도 안 부름
 
-/** 나 말고 다른 오픈클로 봇들의 작업 폴더. 나 = 지금 폴더에 사는 봇, 아니면 대표 봇(기본 봇). openclaw 명령이 없으면 기본 자리만 본다 */
+/** 나 말고 다른 오픈클로 봇들의 작업 폴더. 나 = 지금 폴더에 사는 봇, 아니면 대표 봇(기본 봇) */
 function siblingHomes(end) {
-  const root = dirname(ENV_FILE), r = spawnSync("openclaw", ["agents", "list", "--json"], { encoding: "utf8", timeout: 60000, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" });
-  const here = (w) => { try { return realpathSync(w) === realpathSync("."); } catch { return false; } };
-  let bots; try { bots = r.error?.code === "ENOENT" ? readdirSync(root).filter((d) => /^workspace(-|$)/.test(d)).map((d) => ({ workspace: join(root, d), isDefault: d === "workspace" })) : JSON.parse(r.stdout); } catch {}
-  if (!Array.isArray(bots)) throw new Error(`${ENV_FILE} 은 ${end} 로 이어진 링크인데, 오픈클로 봇 목록을 못 읽어서 다른 봇의 파일인지 확인하지 못했어. openclaw agents list 가 되는지 보거나 링크를 지워 줘`);
+  const here = (w) => { try { return realpathSync(w) === realpathSync("."); } catch { return false; } }, bots = openclawBots(ENV_FILE, end);
   const me = bots.find((x) => here(x.workspace)) ?? (bots.length === 1 ? bots[0] : bots.find((x) => x.isDefault));
   return bots.map((x) => x.workspace).filter((w) => w && w !== me?.workspace);
 }

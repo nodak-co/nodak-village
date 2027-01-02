@@ -28,19 +28,32 @@ const dirOf = (p) => { try { return realpathSync.native(p); } catch { return res
 /** 이 컴퓨터의 헤르메스 집들: 기본 집과 프로필. near = 다른 자리에 둔 헤르메스 집 */
 const hermesHomes = (...near) => [...near.map((h) => (basename(dirname(h)) === "profiles" ? dirname(dirname(h)) : h)), join(homedir(), ".hermes")]
   .flatMap((root) => { let names = []; try { names = readdirSync(join(root, "profiles")); } catch {} return [root, ...names.map((n) => join(root, "profiles", n))]; });
-/** file 이 실제로 쓰일 자리. file 이 링크이고 homes 가운데 다른 집의 같은 이름 파일(.env·config.yaml)도 그 자리면 tell(그 집, 자리) 을 알리고 멈춘다 */
+/** file 이 실제로 쓰일 자리. file 이 링크이고 homes 가운데 다른 집의 같은 이름 파일(config.yaml)이나 .env 도 그 자리면 tell(그 집, 자리) 을 알리고 멈춘다 */
 function ownEnd(file, homes, tell) {
   const end = linkEnd(file), home = dirOf(dirname(resolve(file)));
   if (!lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) return end;
-  const other = homes(end).find((h) => { try { return dirOf(h) !== home && linkEnd(join(h, basename(file))) === end; } catch { return false; } });
+  const other = homes(end).find((h) => dirOf(h) !== home && [basename(file), ".env"].some((f) => { try { return linkEnd(join(h, f)) === end; } catch { return false; } }));
   return other ? stop(tell(other, end)) : end;
 }
 /** 헤르메스 집의 .env. 링크가 다른 헤르메스 봇의 .env 로 이어지면 멈춘다 — 거기에 쓰면 그 봇의 열쇠가 바뀌고 둘이 같은 열쇠를 쓴다 */
 export const ownEnv = (file) => ownEnd(file, () => hermesHomes(dirname(resolve(file)), dirOf(dirname(resolve(file)))), (other, end) => `${file} 은 링크이고, 실제로는 다른 헤르메스 봇(${other})도 쓰는 ${end} 에 저장돼. 그대로 넣으면 두 봇의 열쇠가 섞여. 양육자에게 보여 주고 ${file} 링크를 지우거나 이 봇만 쓰는 파일로 바꿔 줘. 링크를 지우면 이 봇의 .env 는 새로 생겨(모델 열쇠처럼 이 봇에도 필요한 값은 옮겨 적기)`);
 /** 헤르메스 집의 config.yaml. 고치기 전에만 부른다 — 여럿이 같이 쓰는 설정도 읽기만 하면 괜찮다 */
 export const ownConfig = (home) => { const file = join(home, "config.yaml"); return ownEnd(file, () => hermesHomes(resolve(home), dirOf(home)), (other, end) => `${file} 은 링크이고, 실제로는 다른 헤르메스 봇(${other})도 쓰는 ${end} 에 저장돼. 그대로 고치면 그 봇의 설정까지 바뀌어. 양육자에게 보여 주고, 링크를 지운 자리에 ${end} 을 복사해서 이 봇만 쓰는 파일로 만들어 줘`); };
+const mixed = (file) => (other, end) => `${file} 은 링크이고, 실제로는 다른 봇(${other})도 쓰는 ${end} 에 저장돼. 그대로 넣으면 두 봇의 열쇠가 섞여. 양육자에게 보여 주고 ${file} 링크를 지우거나 이 봇만 쓰는 파일로 바꿔 줘(이 봇에도 필요한 값은 옮겨 적기)`;
 /** 오픈클로 쪽 .env. others = 같이 사는 다른 봇들의 집(링크일 때만 부른다). 헤르메스 봇의 .env 로 이어져도 멈춘다 */
-export const ownOpenclawEnv = (file, others) => ownEnd(file, (end) => [...others(end), ...hermesHomes()], (other, end) => `${file} 은 링크이고, 실제로는 다른 봇(${other})도 쓰는 ${end} 에 저장돼. 그대로 넣으면 두 봇의 열쇠가 섞여. 양육자에게 보여 주고 ${file} 링크를 지우거나 이 봇만 쓰는 파일로 바꿔 줘(이 봇에도 필요한 값은 옮겨 적기)`);
+export const ownOpenclawEnv = (file, others) => ownEnd(file, (end) => [...others(end), ...hermesHomes()], mixed(file));
+
+/** 이 컴퓨터의 오픈클로 봇들 [{ workspace, isDefault }]. openclaw 명령이 없으면 기본 자리만 본다. 목록을 못 읽으면 file 이 누구 것인지 몰라서 멈춘다 */
+export function openclawBots(file, end) {
+  const root = join(homedir(), ".openclaw"), r = spawnSync("openclaw", ["agents", "list", "--json"], { encoding: "utf8", timeout: 60000, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" });
+  let bots; try { bots = r.error?.code !== "ENOENT" ? JSON.parse(r.stdout) : !existsSync(root) ? [] : readdirSync(root).filter((d) => /^workspace(-|$)/.test(d)).map((d) => ({ workspace: join(root, d), isDefault: d === "workspace" })); } catch {}
+  return Array.isArray(bots) ? bots : stop(`${file} 은 ${end} 로 이어진 링크인데, 오픈클로 봇 목록을 못 읽어서 다른 봇의 파일인지 확인하지 못했어. openclaw agents list 가 되는지 보거나 링크를 지워 줘`);
+}
+/** 어느 프로그램으로 사는지 모르는 봇의 .env. 나 = 이 파일이 있는 폴더에 사는 봇(헤르메스면 HERMES_HOME 도 내 집) */
+export const ownBotEnv = (file) => ownEnd(file, (end) => {
+  const me = [dirname(resolve(file)), process.env.HERMES_HOME].filter(Boolean).map(dirOf), others = openclawBots(file, end).map((b) => b.workspace).filter((w) => w && !me.includes(dirOf(w)));
+  return [...others, ...(others.length ? [join(homedir(), ".openclaw")] : []), ...hermesHomes(...(process.env.HERMES_HOME ? [resolve(process.env.HERMES_HOME)] : [])).filter((h) => !me.includes(dirOf(h)))]; // ~/.openclaw/.env 는 오픈클로의 모든 봇이 같이 쓴다
+}, mixed(file));
 
 /** 저장할 자리(링크를 따라간 end)가 보통 파일이거나 새로 만들 수 있는 자리인지 본다. 아직 없으면 만들 폴더를, 있으면 그 파일을 돌려준다 */
 export function spotFor(file, end) {
