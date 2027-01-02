@@ -4,7 +4,9 @@
 // --owner: 양육자(사람)의 마터모스트 아이디. 가입하면서 직책을 「봇 · 양육자 @아이디」로 걸고 .env에 양육자 ID를 적어 둔다(connect가 DM·명령 주인으로 씀).
 // 이미 가입했으면(.env에 NODAK_MM_TOKEN) 새로 만들지 않고 확인만 한다. 비번·토큰은 화면에 찍지 않는다.
 import fs from 'node:fs';
+import path from 'node:path';
 import crypto from 'node:crypto';
+import { mustWrite, ownBotEnv, saveText, spotFor } from '../_hermes.mjs';
 
 const args = {};
 for (let i = 2; i < process.argv.length; i++) {
@@ -20,15 +22,21 @@ function readEnv() {
     .filter((l) => l.includes('=') && !l.startsWith('#'))
     .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]));
 }
-function writeEnv(vals) {
+function writeEnv(vals, lost = '') {
   let text = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
   for (const [k, v] of Object.entries(vals)) {
     const line = `${k}=${v}`;
     const re = new RegExp(`^${k}=.*$`, 'm');
     text = re.test(text) ? text.replace(re, line) : (text && !text.endsWith('\n') ? text + '\n' : text) + line + '\n';
   }
-  fs.writeFileSync(envPath, text, { mode: 0o600 });
-  fs.chmodSync(envPath, 0o600);
+  try { saveText(envPath, text); } catch (e) { die(`${e.message}${lost}`); }
+}
+/** 저장할 수 있는 이 봇의 .env 인지 본다(아무것도 안 바꾼다). 가입은 한 번만 되고 비밀번호는 다시 못 보니, 계정을 만들기 전에 부른다 */
+function checkEnv(willWrite) {
+  try {
+    const end = ownBotEnv(envPath), at = spotFor(envPath, end);
+    if (willWrite) mustWrite(at, ...(at === end ? [path.dirname(path.resolve(envPath))] : [])); // 파일을 고칠 때는 옆에 사본을 잠깐 둔다
+  } catch (e) { die(`${e.message}. 계정도 안 만들고 아무것도 안 바꿨어 — 고친 뒤 같은 명령을 다시 돌리면 돼`); }
 }
 
 async function api(base, method, path, body, token) {
@@ -42,6 +50,7 @@ async function api(base, method, path, body, token) {
   return { status: r.status, headers: r.headers, data };
 }
 
+checkEnv(false);
 const env = readEnv();
 
 // 양육자 — 서버에 있는 사람이면 직책에 걸고 .env에 남긴다. 아직 없으면 넘어가고 나중에 id.mjs owner
@@ -67,7 +76,9 @@ async function setOwner(base, token, myId) {
 if (env.NODAK_MM_TOKEN && env.NODAK_MM_URL && !args.force) {
   const me = await api(env.NODAK_MM_URL, 'GET', '/users/me', undefined, env.NODAK_MM_TOKEN);
   if (me.status === 200) {
-    const ow = (args.owner || !env.NODAK_MM_OWNER) ? await setOwner(env.NODAK_MM_URL, env.NODAK_MM_TOKEN, me.data.id) : {};
+    const needOwner = args.owner || !env.NODAK_MM_OWNER;
+    if (needOwner) checkEnv(true);
+    const ow = needOwner ? await setOwner(env.NODAK_MM_URL, env.NODAK_MM_TOKEN, me.data.id) : {};
     console.log(JSON.stringify({ ok: true, already: true, url: env.NODAK_MM_URL, username: me.data.username, nickname: me.data.nickname, ...ow, next: 'connect' }, null, 2));
     process.exit(0);
   }
@@ -90,6 +101,7 @@ const nick = args.nick && args.nick !== true ? String(args.nick).slice(0, 64) : 
 const ping = await api(base, 'GET', '/system/ping').catch((e) => ({ status: 0, data: String(e) }));
 if (ping.status !== 200) die(`서버에 안 닿아(${ping.status}). 주소: ${base}`);
 
+checkEnv(true);
 // 가입 — 메일 인증이 꺼진 서버라 실제로 받지 않는 주소를 쓴다(.invalid는 절대 안 쓰이는 도메인)
 const password = crypto.randomBytes(18).toString('base64url') + 'Aa1!';
 const email = `${name}@bots.nodak.invalid`;
@@ -100,7 +112,7 @@ if (made.status !== 201) {
   if (id.includes('invite') || made.status === 403) die('초대 링크가 만료됐거나 틀렸어. 집사에게 새 링크를 받아.');
   die(`가입 실패(${made.status}): ${made.data?.message || ''}`);
 }
-writeEnv({ NODAK_MM_URL: base, NODAK_MM_USERNAME: name, NODAK_MM_PASSWORD: password });
+writeEnv({ NODAK_MM_URL: base, NODAK_MM_USERNAME: name, NODAK_MM_PASSWORD: password }, `. 계정은 만들어졌는데 비밀번호를 저장하지 못했어. 다시 돌리면 「이미 있는 아이디」로 나와. 사람에게 이장(@bboya)한테 「${name}」 비워 달라고 하게 한 뒤 다시 해 줘`);
 
 const login = await api(base, 'POST', '/users/login', { login_id: name, password });
 const session = login.headers.get('token');
