@@ -11,7 +11,7 @@ import path from 'node:path';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
-import { hermesEnv, profileArgs } from '../_hermes.mjs';
+import { hermesEnv, ownConfig, profileArgs } from '../_hermes.mjs';
 import { lockFor, othersIn, firstDoor, installGuest, guestPlugins, guestReady, MAYBE_OPEN, RECHECK, patchConfig, readVillage, tooOld, twins, twinError } from './guest-guard.mjs';
 import { accountKey, makeWhois } from './openclaw-guest/index.mjs';
 import { makeGet, mattermostSettings, people } from './hermes-settings.mjs';
@@ -141,6 +141,7 @@ if (args.hermes) {
     const ids = or(() => conf.config(k)).match(/\b[a-z0-9]{26}\b/g) || [];
     if (ids.includes(ownerId)) continue;
     if (ids.length) finish({ ok: false, error: `${k} 에 이미 다른 사람이 있어서 안 건드렸어. 양육자에게 보여 주고 직접 고친 뒤 다시 해 줘.` });
+    or(() => ownConfig(home)); // config.yaml 이 다른 봇의 것이면 그 봇의 명단이 바뀐다
     conf.setConfig(k, JSON.stringify([ownerId]));
     if (!read(k).includes(ownerId)) finish({ ok: false, error: `양육자를 ${k} 에 못 넣었어. hermes 명령이 되는지 확인하고 다시 해 줘.` });
   }

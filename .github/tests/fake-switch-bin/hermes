@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 가짜 hermes — 설정은 $HERMES_HOME/config.json, 돌고 있는 게이트웨이는 $HERMES_HOME/gateway_state.json (진짜와 같은 칸). $HERMES_HOME/mode: service(등록돼 있어 restart 명령이 끝남. 없으면 그 명령이 그대로 게이트웨이가 된다) · refuse(매터모스트에 못 붙음) · busy(첫 다시 켜기를 거절) · unset(설정을 못 바꿈)
+// 가짜 hermes — 설정은 $HERMES_HOME/config.json(config.yaml 이 있으면 진짜처럼 그 파일. 안은 JSON), 돌고 있는 게이트웨이는 $HERMES_HOME/gateway_state.json (진짜와 같은 칸). $HERMES_HOME/mode: service(등록돼 있어 restart 명령이 끝남. 없으면 그 명령이 그대로 게이트웨이가 된다) · refuse(매터모스트에 못 붙음) · busy(첫 다시 켜기를 거절) · unset(설정을 못 바꿈)
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -10,8 +10,8 @@ if (argv.shift() !== '--profile' || argv.shift() !== (path.basename(path.dirname
 const rawAt = argv.indexOf('--raw'), raw = rawAt > 0 && argv.splice(rawAt, 1);
 /** 진짜처럼 --raw 가 없으면 묶음 안에 든 토큰도 가린다 */
 const shown = (key, value) => (!raw && key.split('.').at(-1) === 'token' && typeof value === 'string' && value ? (value.length < 12 ? '***' : `${value.slice(0, 4)}...${value.slice(-4)}`) : value);
-const [a, b, k, v] = argv, mode = text('mode').trim(), config = JSON.parse(text('config.json') || '{}');
-const put = () => fs.writeFileSync(at('config.json'), JSON.stringify(config));
+const [a, b, k, v] = argv, mode = text('mode').trim(), configFile = fs.existsSync(at('config.yaml')) ? 'config.yaml' : 'config.json', config = JSON.parse(text(configFile) || '{}');
+const put = () => fs.writeFileSync(at(configFile), JSON.stringify(config));
 fs.appendFileSync(at('calls'), `${process.argv.slice(2).join(' ')}\n`);
 const gateway = () => {
   const old = JSON.parse(text('gateway_state.json') || '{}').pid;

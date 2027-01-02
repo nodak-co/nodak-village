@@ -2,7 +2,7 @@
 // 마을 Mattermost 서버 주소가 바뀌었을 때 — 내 봇 설정의 주소만 새 주소로 바꾼다. 다시 가입·토큰 재발급 없음.
 //   node move.mjs --env ./.env --url https://새주소           (오픈클로)
 //   node move.mjs --env ./.env --url https://새주소 --hermes [경로]  (헤르메스 — 경로 없으면 $HERMES_HOME/.env, 그것도 없으면 ~/.hermes/.env → 끝나면 hermes gateway restart)
-// 순서: 새 주소에서 내 토큰이 먹는지 먼저 확인 → .env 백업·고침 → 오픈클로 설정의 옛 주소 계정만 바꿈(검증 실패면 되돌림) → 연결 확인
+// 순서: 새 주소에서 내 토큰이 먹는지 먼저 확인 → .env 백업 → 오픈클로 설정의 옛 주소 계정만 바꿈(검증 실패면 되돌림) → .env 고침 → 연결 확인. 중간에 실패하면 .env 와 설정이 모두 바꾸기 전 그대로다
 // 결과는 마지막 줄 RESULT {...} 한 줄.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -89,20 +89,22 @@ if (hermes) {
   finish({ ok: true, runtime: 'hermes', from: oldUrl || null, to: newUrl, username: me.username, envBackup, next: 'hermes gateway restart' });
 }
 
-setEnvLine(envPath, 'NODAK_MM_URL', newUrl);
-log('.env 고침', envBackup);
-
-// 3) 오픈클로 — 옛 주소(또는 내 토큰 주인)인 마을 계정만 주소를 바꾼다
+// 3) 오픈클로 — 옛 주소(또는 내 토큰 주인)인 마을 계정만 주소를 바꾼다. 이게 된 뒤에만 내 .env 를 고친다
+/** 멈춘다. cut = .env 를 쓰다가 끊겼다 */
+const quit = (why, more = {}, cut = false) => {
+  const mine = putBack(envPath, envBackup, cut) ? `${envPath} 는 바꾸기 전 그대로야` : cut ? `${envPath} 는 쓰다가 끊겨서 되돌리지 못했어. 원래 내용은 ${envBackup} 에 있으니 그 파일을 ${envPath} 로 복사해 줘` : `${envPath} 는 그 사이 다른 곳에서 바뀌었어. 바꾸기 전 내용은 ${envBackup} 에 있어`;
+  finish({ ok: false, error: `${why}. ${mine}`, ...more, ...(fs.existsSync(envBackup) ? { envBackup } : {}) });
+};
+try { fs.accessSync(envPath, fs.constants.W_OK); } catch (e) { quit(`${envPath} 에 쓸 수 없어(${e.code}). 권한이나 잠금을 봐 줘`); }
 const getJson = (p) => { try { return JSON.parse(oc(['config', 'get', p, '--json'])); } catch { return undefined; } };
-const cfgPath = oc(['config', 'file']).trim().split('\n').pop();
-const backup = `${cfgPath}.bak-nodak-mm-move-${stamp}`;
-fs.copyFileSync(cfgPath, backup);
 const all = getJson('channels.mattermost.accounts') || {};
 const norm = (u) => String(u || '').replace(/\/+$/, '');
 let targets = Object.entries(all).filter(([, v]) => oldUrl && norm(v?.baseUrl) === norm(oldUrl)).map(([k]) => k);
 if (!targets.length) targets = Object.keys(all).filter((k) => /^village/.test(k));
 if (args.account && args.account !== true) targets = [String(args.account)];
-if (!targets.length) finish({ ok: false, error: '오픈클로 설정에 마을 Mattermost 계정이 없어. 처음부터(3) 붙여.', envBackup, backup });
+if (!targets.length) quit('오픈클로 설정에 마을 Mattermost 계정이 없어(설정을 못 읽었을 수도 있어 — openclaw config validate 로 확인). 계정이 정말 없으면 처음부터(3) 붙여');
+let cfgPath, backup;
+try { cfgPath = oc(['config', 'file']).trim().split('\n').pop(); backup = `${cfgPath}.bak-nodak-mm-move-${stamp}`; fs.copyFileSync(cfgPath, backup); } catch (e) { quit(`오픈클로 설정 파일의 백업을 못 만들었어: ${scrub(e.stderr || e.message).slice(0, 200)}`); }
 
 const accounts = {};
 for (const k of targets) {
@@ -116,9 +118,14 @@ try {
   oc(['config', 'patch', '--stdin'], { input: JSON.stringify(patch) });
 } catch (e) {
   fs.copyFileSync(backup, cfgPath);
-  finish({ ok: false, error: '설정 검증 실패라 원래대로 되돌렸어', detail: scrub(e.stderr || e).slice(0, 400), envBackup, backup });
+  quit('설정 검증 실패라 원래대로 되돌렸어', { detail: scrub(e.stderr || e).slice(0, 400), backup });
 }
 log('설정 바꿈', targets.join(','));
+try { setEnvLine(envPath, 'NODAK_MM_URL', newUrl); } catch (e) {
+  let his = '오픈클로 설정은 바꾸기 전으로 되돌렸어'; try { fs.copyFileSync(backup, cfgPath); } catch { his = `오픈클로 설정은 못 되돌려서 새 주소로 남았어. 원래 설정은 ${backup} 에 있어`; }
+  quit(`${envPath} 를 못 고쳤어(${e.code}). ${his}`, { backup }, true);
+}
+log('.env 고침', envBackup);
 
 // 4) 연결 확인 — 채널만 다시 붙는다(최대 5분)
 let line = '';
