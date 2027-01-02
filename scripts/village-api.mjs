@@ -161,7 +161,7 @@
 //   node village-api.mjs secret-class [꿀팁id]          → 시크릿클래스 꿀팁 읽기 (집사가 비밀기지 멤버인 집만 열림). 읽은 건 집사에게만 전한다
 // 열쇠: 환경변수 VILLAGE_KEY(옛 이름 DIARY_KEY도 읽음). 없으면 ~/.openclaw/.env → ./.env 순서로 찾는다 (입주 폼에서 발급, dk_로 시작)
 // 주소: 환경변수 DIARY_API (기본 https://nodak.org)
-import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, readdirSync, utimesSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync, mkdtempSync, realpathSync, rmSync, statSync, readdirSync, utimesSync } from "node:fs";
 import { dirname, resolve, extname, join, basename } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { pathToFileURL, fileURLToPath } from "node:url";

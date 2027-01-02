@@ -14,6 +14,7 @@ const T = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-env-")
 const used = new Set(); // 진짜 마을처럼 한 코드로는 열쇠를 한 번만 준다
 const srv = http.createServer((q, s) => {
   let b = ""; q.on("data", (d) => (b += d)).on("end", () => {
+    if (q.url === "/signal.txt") return s.end("todo 0 -\n"); if (JSON.parse(b || "{}").op === "watch-url") return s.end(JSON.stringify({ url: `http://127.0.0.1:${srv.address().port}/signal.txt` }));
     const code = JSON.parse(b || "{}").setupCode, again = used.has(code); used.add(code);
     s.writeHead(again ? 409 : 200, { "content-type": "application/json", connection: "close" }); s.end(JSON.stringify(again ? { error: "KEY_EXISTS" } : { key: KEY, house: "test" }));
   });
@@ -110,3 +111,4 @@ fs.writeFileSync = (p, d, o) => { if (p !== process.env.CUT || left-- <= 0) retu
   const t = make(), was = "MODEL_KEY=keep-me\nLAST=끝\n"; fs.writeFileSync(t.env, was);
   const r = await run(t, ["setup", t.code], WITH, ["--import", pathToFileURL(`${T}/cut.mjs`).href]); assert.equal(r.code, 1, r.o); assert.equal(read(t.env), was); assert.match(r.o, /새로 발급/); assert.deepEqual(fs.readdirSync(t.oc).filter((f) => f.startsWith(".env")), [".env"]);
 });
+test("우편함 상태 파일은 나만 읽는다", async () => { const t = make(); fs.writeFileSync(t.env, `VILLAGE_KEY=${KEY}\n`); const r = await run(t, ["watch", "--dry"]); assert.equal(r.code, 0, r.o); assert.equal(fs.statSync(`${t.oc}/.nodak-village-watch.json`).mode & 0o777, 0o600); });
