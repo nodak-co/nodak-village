@@ -24,17 +24,33 @@ export function linkEnd(file) {
     at = isAbsolute(to) ? to : `${dirname(at)}${sep}${to}`;
   }
 }
-/** 이 집의 .env 가 실제로 쓰일 자리. 링크가 다른 헤르메스 봇의 .env 로 이어지면 멈춘다 — 거기에 쓰면 그 봇의 열쇠가 바뀌고 둘이 같은 열쇠를 쓴다 */
-export function ownEnv(file) {
-  const end = linkEnd(file);
+const dirOf = (p) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
+/** 이 컴퓨터의 헤르메스 집들: 기본 집과 프로필. near = 다른 자리에 둔 헤르메스 집 */
+const hermesHomes = (...near) => [...near.map((h) => (basename(dirname(h)) === "profiles" ? dirname(dirname(h)) : h)), join(homedir(), ".hermes")]
+  .flatMap((root) => { let names = []; try { names = readdirSync(join(root, "profiles")); } catch {} return [root, ...names.map((n) => join(root, "profiles", n))]; });
+/** file 이 실제로 쓰일 자리. file 이 링크이고 homes 가운데 다른 집의 같은 이름 파일(.env·config.yaml)도 그 자리면 tell(그 집, 자리) 을 알리고 멈춘다 */
+function ownEnd(file, homes, tell) {
+  const end = linkEnd(file), home = dirOf(dirname(resolve(file)));
   if (!lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) return end;
-  const dir = (p) => { try { return realpathSync.native(p); } catch { return resolve(p); } }, rootOf = (h) => (basename(dirname(h)) === "profiles" ? dirname(dirname(h)) : h);
-  const home = dirname(resolve(file)), names = (root) => { try { return readdirSync(join(root, "profiles")); } catch { return []; } };
-  const homes = [rootOf(home), rootOf(dir(home)), join(homedir(), ".hermes")].flatMap((root) => [root, ...names(root).map((n) => join(root, "profiles", n))]);
-  const other = homes.find((h) => { try { return dir(h) !== dir(home) && linkEnd(join(h, ".env")) === end; } catch { return false; } });
-  if (other) stop(`${file} 은 링크이고, 실제로는 다른 헤르메스 봇(${other})도 쓰는 ${end} 에 저장돼. 그대로 넣으면 두 봇의 열쇠가 섞여. 양육자에게 보여 주고 ${file} 링크를 지우거나 이 봇만 쓰는 파일로 바꿔 줘. 링크를 지우면 이 봇의 .env 는 새로 생겨(모델 열쇠처럼 이 봇에도 필요한 값은 옮겨 적기)`);
-  return end;
+  const other = homes(end).find((h) => { try { return dirOf(h) !== home && linkEnd(join(h, basename(file))) === end; } catch { return false; } });
+  return other ? stop(tell(other, end)) : end;
 }
+/** 헤르메스 집의 .env. 링크가 다른 헤르메스 봇의 .env 로 이어지면 멈춘다 — 거기에 쓰면 그 봇의 열쇠가 바뀌고 둘이 같은 열쇠를 쓴다 */
+export const ownEnv = (file) => ownEnd(file, () => hermesHomes(dirname(resolve(file)), dirOf(dirname(resolve(file)))), (other, end) => `${file} 은 링크이고, 실제로는 다른 헤르메스 봇(${other})도 쓰는 ${end} 에 저장돼. 그대로 넣으면 두 봇의 열쇠가 섞여. 양육자에게 보여 주고 ${file} 링크를 지우거나 이 봇만 쓰는 파일로 바꿔 줘. 링크를 지우면 이 봇의 .env 는 새로 생겨(모델 열쇠처럼 이 봇에도 필요한 값은 옮겨 적기)`);
+/** 헤르메스 집의 config.yaml. 고치기 전에만 부른다 — 여럿이 같이 쓰는 설정도 읽기만 하면 괜찮다 */
+export const ownConfig = (home) => { const file = join(home, "config.yaml"); return ownEnd(file, () => hermesHomes(resolve(home), dirOf(home)), (other, end) => `${file} 은 링크이고, 실제로는 다른 헤르메스 봇(${other})도 쓰는 ${end} 에 저장돼. 그대로 고치면 그 봇의 설정까지 바뀌어. 양육자에게 보여 주고, 링크를 지운 자리에 ${end} 을 복사해서 이 봇만 쓰는 파일로 만들어 줘`); };
+/** 오픈클로 쪽 .env. others = 같이 사는 다른 봇들의 집(링크일 때만 부른다). 헤르메스 봇의 .env 로 이어져도 멈춘다 */
+export const ownOpenclawEnv = (file, others) => ownEnd(file, (end) => [...others(end), ...hermesHomes()], (other, end) => `${file} 은 링크이고, 실제로는 다른 봇(${other})도 쓰는 ${end} 에 저장돼. 그대로 넣으면 두 봇의 열쇠가 섞여. 양육자에게 보여 주고 ${file} 링크를 지우거나 이 봇만 쓰는 파일로 바꿔 줘(이 봇에도 필요한 값은 옮겨 적기)`);
+
+/** 저장할 자리(링크를 따라간 end)가 보통 파일이거나 새로 만들 수 있는 자리인지 본다. 아직 없으면 만들 폴더를, 있으면 그 파일을 돌려준다 */
+export function spotFor(file, end) {
+  if (statSync(end, { throwIfNoEntry: false })?.isFile() === false) stop(`${file} 이 가리키는 ${end} 는 파일이 아니라서 저장할 수 없어. 링크를 지우거나 고쳐 줘`);
+  let at = end; while (!lstatSync(at, { throwIfNoEntry: false })) at = dirname(at);
+  if (at !== end && !statSync(at, { throwIfNoEntry: false })?.isDirectory()) stop(`${at} 가 폴더가 아니거나 없는 곳을 가리키는 링크라서 ${file} 을 저장할 수 없어. 고쳐 줘`);
+  return at;
+}
+/** 고칠 수 있는 자리들인지 본다. 맥에서 잠근 파일·폴더도 여기서 걸린다 */
+export const mustWrite = (...spots) => { for (const p of spots) try { accessSync(p, statSync(p).isFile() ? constants.R_OK | constants.W_OK : constants.W_OK); } catch { stop(`${p} 에 쓸 수 없어. 권한이나 잠금을 봐 줘`); } };
 
 const same = (a, b) => { try { return readFileSync(a).equals(readFileSync(b)); } catch { return false; } };
 /** 고치기 전에 file 의 사본을 만든다(권한은 file 과 같다). 온전히 못 만들면 조각을 지우고 멈춘다 */
@@ -48,6 +64,20 @@ export function putBack(file, copy, cut) {
   if (!same(file, copy)) return false;
   try { rmSync(copy, { force: true }); } catch {}
   return true;
+}
+
+/** file 의 내용을 text 로 바꾼다. 쓰다가 끊기면 원래 내용으로 되돌리고, 그것도 안 되면 사본이 있는 자리를 알린다 */
+export function saveText(file, text) {
+  mkdirSync(dirname(resolve(file)), { recursive: true });
+  const end = linkEnd(file), had = existsSync(end), copy = `${file}.nodak-${Date.now()}`;
+  if (had) keepCopy(file, copy);
+  try { writeFileSync(file, text, { mode: 0o600 }); } catch (e) {
+    if (!had) rmSync(end, { force: true });
+    if (!had || putBack(file, copy, true)) stop(`${file} 을 못 고쳤어 (${e.code}). 이 파일은 바꾸기 전 그대로야`);
+    throw Object.assign(new Error(`${file} 을 쓰다가 끊겼고 (${e.code}) 되돌리지도 못했어. 원래 내용은 ${copy} 에 있으니 그 파일을 ${file} 로 복사해 줘`), { hermes: true, copy });
+  }
+  if (had) rmSync(copy, { force: true });
+  try { chmodSync(file, 0o600); } catch {}
 }
 
 export function hermesEnv(file) {
@@ -86,16 +116,7 @@ export function hermesEnv(file) {
       if (v === "") t = t.replace(new RegExp(`${line(k).source}(\\r?\\n)?`, "m"), "");
       else t = has ? t.replace(line(k), () => l) : `${t}${t && !t.endsWith("\n") ? "\n" : ""}${l}\n`;
     }
-    mkdirSync(home, { recursive: true });
-    const end = linkEnd(file), had = existsSync(end), copy = `${file}.nodak-${Date.now()}`;
-    if (had) keepCopy(file, copy);
-    try { writeFileSync(file, t, { mode: 0o600 }); } catch (e) {
-      if (!had) rmSync(end, { force: true });
-      if (!had || putBack(file, copy, true)) stop(`${file} 을 못 고쳤어 (${e.code}). 이 파일은 바꾸기 전 그대로야`);
-      throw Object.assign(new Error(`${file} 을 쓰다가 끊겼고 (${e.code}) 되돌리지도 못했어. 원래 내용은 ${copy} 에 있으니 그 파일을 ${file} 로 복사해 줘`), { hermes: true, copy });
-    }
-    if (had) rmSync(copy, { force: true });
-    try { chmodSync(file, 0o600); } catch {}
+    saveText(file, t);
   };
   const read = (k, call) => {
     if (!useFile()) {
@@ -117,15 +138,13 @@ export function hermesEnv(file) {
   };
   // 이 이름들을 저장할 수 있는 자리인지 미리 본다 (아무것도 안 바꾼다). 한 번만 받을 수 있는 열쇠를 받기 전에
   const ready = (...keys) => {
-    const end = ownEnv(file);
-    if (statSync(end, { throwIfNoEntry: false })?.isFile() === false) stop(`${file} 이 가리키는 ${end} 는 파일이 아니라서 저장할 수 없어. 링크를 지우거나 고쳐 줘`);
+    const end = ownEnv(file), at = spotFor(file, end);
     for (const k of keys) get(k);
     if (useFile()) checkFile(keys);
-    let at = end; while (!existsSync(at)) at = dirname(at);
     // 헤르메스는 실제 파일 옆에 새 파일을 만들어 바꿔치기한다. 다른 디스크면 그 자리에 바로 쓴다
     const spots = !direct && at === end && statSync(dirname(end)).dev === statSync(home).dev ? [at, dirname(end)] : [at];
     if (direct && at === end) spots.push(home); // 파일을 직접 고칠 때는 이 집에 사본을 잠깐 둔다
-    for (const p of spots) try { accessSync(p, constants.W_OK); } catch { stop(`${p} 에 쓸 수 없어. 권한을 봐 줘`); }
+    mustWrite(...spots);
   };
   const put = (k, v) => { // v 가 "" 면 지운다
     const r = v === "" ? cli("unset", k) : cli("set", k, v);

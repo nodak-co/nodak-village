@@ -36,8 +36,8 @@ const make = () => {
   return { h, oc, main, mong, far, env: `${oc}/.env`, code: `CODE${n}` };
 };
 const read = (f) => { try { return fs.readFileSync(f, "utf8"); } catch { return null; } };
-const run = (t, args, PATH = WITH, more = []) => new Promise((ok) => {
-  const c = spawn(process.execPath, [...more, path.join(ROOT, "scripts/village-api.mjs"), ...args], { cwd: T, env: { PATH, HOME: t.h, DIARY_API: `http://127.0.0.1:${srv.address().port}`, VILLAGE_AUTO_UPDATE: "0", CUT: t.env } });
+const run = (t, args, PATH = WITH, more = [], cwd = T) => new Promise((ok) => {
+  const c = spawn(process.execPath, [...more, path.join(ROOT, "scripts/village-api.mjs"), ...args], { cwd, env: { PATH, HOME: t.h, DIARY_API: `http://127.0.0.1:${srv.address().port}`, VILLAGE_AUTO_UPDATE: "0", CUT: t.env } });
   let o = ""; c.stdout.on("data", (d) => (o += d)); c.stderr.on("data", (d) => (o += d)); c.on("close", (code) => { assert.ok(!o.includes(KEY), "열쇠를 찍지 않는다"); ok({ code, o }); });
 });
 const saved = (t) => assert.match(read(t.env) ?? "", new RegExp(`^VILLAGE_KEY=${KEY}$`, "m"));
@@ -91,6 +91,13 @@ for (const [name, build] of Object.entries(FINE)) for (const [mode, PATH] of [["
   const t = make(); build(t); const was = read(t.env), link = fs.lstatSync(t.env, { throwIfNoEntry: false })?.isSymbolicLink();
   const r = await run(t, ["setup", t.code], PATH); assert.equal(r.code, 0, r.o); assert.equal(read(t.env), `${was ? "A=1\n" : ""}VILLAGE_KEY=${KEY}\n`); assert.equal(fs.statSync(t.env).mode & 0o777, 0o600); assert.equal(Boolean(fs.lstatSync(t.env).isSymbolicLink()), Boolean(link));
   assert.deepEqual(fs.readdirSync(t.oc).filter((f) => f.startsWith(".env")), [".env"]);
+});
+for (const [mode, PATH] of [["명령 있음", WITH], ["명령 없음", WITHOUT]]) test(`기본 봇 표시가 없어도 지금 폴더에 사는 봇의 .env 면 저장하고, 다른 봇의 것이면 멈춘다 (${mode})`, async () => { // 오픈클로 2026.12.21 은 봇이 여럿이면 기본 봇이 없을 수 있다
+  for (const [me, other] of [["main", "mong"], ["mong", "main"]]) {
+    const t = make(), list = JSON.parse(read(`${t.h}/agents.json`)); fs.writeFileSync(`${t.h}/agents.json`, JSON.stringify(list.map((b) => ({ ...b, isDefault: false })))); fs.writeFileSync(`${t[other]}/.env`, OTHER); fs.symlinkSync(`${t[other]}/.env`, t.env);
+    const r = await run(t, ["setup", t.code], PATH, [], t[me]); assert.equal(r.code, 1, r.o); assert.ok(!used.has(t.code)); assert.equal(read(`${t[other]}/.env`), OTHER);
+    fs.rmSync(t.env); fs.symlinkSync(`${t[me]}/.env`, t.env); const ok = await run(t, ["setup", t.code], PATH, [], t[me]); assert.equal(ok.code, 0, ok.o); saved(t); assert.equal(read(`${t[other]}/.env`), OTHER);
+  }
 });
 test("열쇠 이름 바꾸기도 다른 봇의 파일은 안 바꾼다", async () => {
   const t = make(), other = SHARED["동생 봇의 .env"](t), text = "DIARY_KEY=dk_mong\n"; fs.writeFileSync(other, text);

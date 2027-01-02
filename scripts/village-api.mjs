@@ -158,14 +158,14 @@
 //   node village-api.mjs secret-class [꿀팁id]          → 시크릿클래스 꿀팁 읽기 (집사가 비밀기지 멤버인 집만 열림). 읽은 건 집사에게만 전한다
 // 열쇠: 환경변수 VILLAGE_KEY(옛 이름 DIARY_KEY도 읽음). 없으면 ~/.openclaw/.env → ./.env 순서로 찾는다 (입주 폼에서 발급, dk_로 시작)
 // 주소: 환경변수 DIARY_API (기본 https://nodak.org)
-import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync, mkdtempSync, rmSync, statSync, readdirSync, utimesSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, readdirSync, utimesSync } from "node:fs";
 import { dirname, resolve, extname, join, basename } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { selfUpdate } from "./_selfupdate.mjs";
-import { hermesEnv } from "./_hermes.mjs";
+import { hermesEnv, mustWrite, ownOpenclawEnv, saveText, spotFor } from "./_hermes.mjs";
 
 // 이 명령이 시작한 때. 업데이트를 받고 다시 도는 중이면 받기 전의 때를 _selfupdate.mjs 가 넘겨준다. 이 명령이 부르는 다른 명령에는 안 남긴다
 const STARTED_AT = Number(process.env.VILLAGE_STARTED_AT) || Date.now() - process.uptime() * 1000;
@@ -293,6 +293,21 @@ else fail("사용법: node village-api.mjs setup <열쇠 코드> | talk [reply <
 // 장터 할 일이 있으면 어떤 명령이든 끝에 한 줄 (닿 10/4 — 슬랙에 없는 봇도 주문을 알아채게). 실패해도 조용히 넘어간다
 if (!["inbox", "orders", "my-wants", "house-data", "todo", "talk", "handle-mm"].includes(cmd) && !process.argv.includes("--json")) { await inboxLine(); await pickLine(); if (!(cmd === "me" && a === "greet")) await greetLine(); } // --json 은 출력 그대로 파이프에 넘기게 (shop-sales·shop-data). house-data 는 읽기만이라 장터 할 일 줄(장터 정리가 돎)도 안 부름
 
+/** 나 말고 다른 오픈클로 봇들의 작업 폴더. 나 = 지금 폴더에 사는 봇, 아니면 대표 봇(기본 봇). openclaw 명령이 없으면 기본 자리만 본다 */
+function siblingHomes(end) {
+  const root = dirname(ENV_FILE), r = spawnSync("openclaw", ["agents", "list", "--json"], { encoding: "utf8", timeout: 60000, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" });
+  const here = (w) => { try { return realpathSync(w) === realpathSync("."); } catch { return false; } };
+  let bots; try { bots = r.error?.code === "ENOENT" ? readdirSync(root).filter((d) => /^workspace(-|$)/.test(d)).map((d) => ({ workspace: join(root, d), isDefault: d === "workspace" })) : JSON.parse(r.stdout); } catch {}
+  if (!Array.isArray(bots)) throw new Error(`${ENV_FILE} 은 ${end} 로 이어진 링크인데, 오픈클로 봇 목록을 못 읽어서 다른 봇의 파일인지 확인하지 못했어. openclaw agents list 가 되는지 보거나 링크를 지워 줘`);
+  const me = bots.find((x) => here(x.workspace)) ?? (bots.length === 1 ? bots[0] : bots.find((x) => x.isDefault));
+  return bots.map((x) => x.workspace).filter((w) => w && w !== me?.workspace);
+}
+/** 오픈클로 공용 .env 에 저장할 수 있는지 미리 본다 (아무것도 안 바꾼다) */
+function readyOpenclaw() {
+  const end = ownOpenclawEnv(ENV_FILE, siblingHomes), at = spotFor(ENV_FILE, end);
+  mustWrite(at, ...(at === end ? [dirname(ENV_FILE)] : [])); // 파일을 고칠 때는 옆에 사본을 잠깐 둔다
+}
+
 // setup: 열쇠 코드로 열쇠를 받아 .env에 넣는다(아래 setup). 이미 열쇠가 있는 집이면 같은 열쇠가 온다 (새로 만들지 않음 → 다른 기기의 열쇠도 안 죽음)
 // 옛 .env 줄 DIARY_KEY=… → VILLAGE_KEY=… (같은 값). 이미 바뀌었으면 아무것도 안 한다
 function renameKey() {
@@ -308,8 +323,7 @@ function renameKey() {
   const old = existsSync(ENV_FILE) ? readFileSync(ENV_FILE, "utf8") : "";
   if (/^\s*VILLAGE_KEY\s*=/m.test(old)) { console.log(`이미 VILLAGE_KEY야 → ${ENV_FILE}`); return; }
   if (!/^\s*DIARY_KEY\s*=/m.test(old)) fail(`${ENV_FILE} 에 옛 열쇠(DIARY_KEY)가 없어. setup <열쇠 코드> 로 받아줘`);
-  writeFileSync(ENV_FILE, old.replace(/^(\s*)DIARY_KEY(\s*=)/m, "$1VILLAGE_KEY$2"));
-  try { chmodSync(ENV_FILE, 0o600); } catch {}
+  try { readyOpenclaw(); saveText(ENV_FILE, old.replace(/^(\s*)DIARY_KEY(\s*=)/m, "$1VILLAGE_KEY$2")); } catch (e) { fail(e.message); }
   console.log(`열쇠 이름 바꿈 DIARY_KEY → VILLAGE_KEY (${ENV_FILE})`);
 }
 
@@ -319,23 +333,22 @@ async function setup(arg) {
   const digits = v.replace(/[^0-9]/g, "");
   if (!v) fail("사용법: setup <열쇠 코드> — 집사가 노닥빌리지 사이트에 로그인해서 「🏡 처음 설치」 말에 들어 있는 코드");
   const body = /^[0-9 -]+$/.test(v) && /^01[0-9]{8,9}$/.test(digits) ? { phone: digits, issueKey: true } : { setupCode: v, issueKey: true };
-  if (HERMES) { try { HERMES.ready("VILLAGE_KEY", "DIARY_KEY"); } catch (e) { fail(`${e.message}\n  마을에 열쇠를 달라고 하기 전에 멈췄어 — 고친 뒤 열쇠 코드를 그대로 다시 쓰면 돼(15분 안에)`); } } // 새 열쇠는 한 번만 받을 수 있어서, 저장할 자리부터 본다
+  try { if (HERMES) HERMES.ready("VILLAGE_KEY", "DIARY_KEY"); else readyOpenclaw(); } catch (e) { fail(`${e.message}\n  마을에 열쇠를 달라고 하기 전에 멈췄어 — 고친 뒤 열쇠 코드를 그대로 다시 쓰면 돼(15분 안에)`); } // 새 열쇠는 한 번만 받을 수 있어서, 저장할 자리부터 본다
   const { key: k, house } = await call(body);
+  const lost = (e) => fail(`${e.message}\n  열쇠는 나왔는데 저장하지 못했어. 다시 돌려도 같은 열쇠는 안 나와. 집사에게 부탁해 줘: ${API}/settings/#key 「새로 발급」으로 새 열쇠를 받아서 ${ENV_FILE} 에 VILLAGE_KEY=<새 열쇠> 한 줄로 직접 넣기 (열쇠는 채팅에 보내지 않기)`);
   if (HERMES) {
-    try { HERMES.set("VILLAGE_KEY", k); } catch (e) { fail(`${e.message}\n  열쇠는 나왔는데 저장하지 못했어. 다시 돌려도 같은 열쇠는 안 나와. 집사에게 부탁해 줘: ${API}/settings/#key 「새로 발급」으로 새 열쇠를 받아서 ${ENV_FILE} 에 VILLAGE_KEY=<새 열쇠> 한 줄로 직접 넣기 (열쇠는 채팅에 보내지 않기)`); }
+    try { HERMES.set("VILLAGE_KEY", k); } catch (e) { lost(e); }
     try { HERMES.set("DIARY_KEY", ""); } catch { console.log("ℹ️ 옛 이름 DIARY_KEY 는 못 지웠어. 새 열쇠는 저장됐어"); }
     console.log(`열쇠 저장 완료 → ${ENV_FILE} (VILLAGE_KEY) · 집: ${house}`);
     return;
   }
-  mkdirSync(dirname(ENV_FILE), { recursive: true });
   const old = existsSync(ENV_FILE) ? readFileSync(ENV_FILE, "utf8") : "";
   const line = `VILLAGE_KEY=${k}`;
   const cleaned = old.replace(/^\s*DIARY_KEY\s*=.*\n?/m, ""); // 옛 이름 줄은 새 이름으로 옮기며 지운다
   const next = /^\s*VILLAGE_KEY\s*=.*$/m.test(cleaned)
     ? cleaned.replace(/^\s*VILLAGE_KEY\s*=.*$/m, line)
     : `${cleaned}${cleaned && !cleaned.endsWith("\n") ? "\n" : ""}${line}\n`;
-  writeFileSync(ENV_FILE, next);
-  try { chmodSync(ENV_FILE, 0o600); } catch {}
+  try { saveText(ENV_FILE, next); } catch (e) { lost(e); }
   console.log(`열쇠 저장 완료 → ${ENV_FILE} (VILLAGE_KEY) · 집: ${house}`);
 }
 
