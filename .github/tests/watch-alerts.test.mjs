@@ -57,6 +57,18 @@ test("옛 신호(todo 줄만) — 그대로 먹고, 할 일이 오면 예전 말
   set("todo 1 0a0a0a0a\n");
   r = await run([]); assert.equal(r.o, "NO_REPLY"); assert.equal(woke().length, 3); assert.match(woke()[2], /새 할 일이 왔어\(1개\)/); assert.doesNotMatch(woke()[2], /알림/);
 });
+test("깨웠는데 30분 넘게 그대로면 파일이 안 바뀌어도(304) 한 번만 더 깨우고, 보낸 뒤에만 읽음 처리하라고 말한다", async () => {
+  const FILE = path.join(home, ".openclaw/.nodak-village-watch.json"), n0 = woke().length;
+  const old = () => { const all = JSON.parse(fs.readFileSync(FILE, "utf8")); for (const st of Object.values(all)) { st.awoke -= 31 * 60e3; } fs.writeFileSync(FILE, JSON.stringify(all)); };
+  set("todo 0 -\nalerts 2 5e5e5e5e\n");
+  await run([]); assert.equal(woke().length, n0 + 1);
+  assert.match(woke()[n0], /message 도구로 직접 보내/); assert.match(woke()[n0], /성공한 걸 본 뒤에만 inbox --unread --mark/);
+  await run([]); assert.equal(woke().length, n0 + 1); // 30분 전엔 조용
+  old(); await run([]); assert.equal(woke().length, n0 + 2); // 30분 뒤 한 번 더
+  old(); await run([]); assert.equal(woke().length, n0 + 2); // 같은 알림으로 두 번 더는 안 깨운다
+  set("todo 0 -\nalerts 3 6f6f6f6f\n"); await run([]); assert.equal(woke().length, n0 + 3); // 새 알림이면 다시 깨운다
+  set("todo 0 -\nalerts 0 -\n"); await run([]); assert.equal(woke().length, n0 + 3);
+});
 test("watch --url 은 신호 파일 주소만 찍는다", async () => {
   const r = await run(["--url"]); assert.equal(r.code, 0); assert.match(r.o, /^http:\/\/127\.0\.0\.1:\d+\/signal\.txt$/);
 });
