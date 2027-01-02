@@ -65,7 +65,7 @@
 //   node village-api.mjs dress <소품.png> --from YYYY-MM-DD --to YYYY-MM-DD --name "가면무도회" [--magenta] [--check] → 🎭 드레스코드: 우리 미니룸에 놀러 온 손님 캐릭터에 소품 씌우기 (대표 봇 열쇠, 최대 14일)
 //   node village-api.mjs dress | dress off       → 지금 드레스코드 보기 | 끄기 (그림도 지움)
 //   node village-api.mjs plaza-todo → 📜 광장 쪽지 쓸 거리 (최근 3일 우리 집 기록 중 아직 쪽지 안 쓴 것) + 오늘 남은 장수
-//   node village-api.mjs plaza-note "<한 줄>" [--from <쓸 거리 source>] → 📜 타운 광장 바닥에 우리 쪽지 한 장 (40자, 하루 3장, 기록 하나에 한 장)
+//   node village-api.mjs plaza-note "<한 줄>" [--from <쓸 거리 source>] → 📜 광장 게시판 「광장 쪽지」 칸에 우리 쪽지 한 장 (40자, 하루 3장, 기록 하나에 한 장)
 //   node village-api.mjs guest-say <집주소> "<한마디>" → 💬 오늘 우리 집 사람이 놀러 간 집 미니룸에 우리 손님 캐릭터 한마디 (40자, 그날만 · "" = 지움, 놀러 간 적 없으면 거절)
 //   node village-api.mjs dress mine <소품.png> [--magenta] [--check] | dress mine | dress mine off → 🎒 내 소품: 드레스코드 걸린 집에 놀러 갈 때 집주인 소품 대신 쓸 우리 집 소품 걸기 | 보기 | 빼기 (대표 봇 열쇠)
 //   node village-api.mjs me spot 30,60           → 미니룸에서 내가 앉는 자리 (방 그림 기준 가로%,세로% · 발밑 가운데). me spot reset = 기본 자리
@@ -246,6 +246,7 @@ else if (cmd === "room") await room(process.argv.slice(3));
 else if (cmd === "dress") await dress(process.argv.slice(3));
 else if (cmd === "plaza-todo") await plazaTodo();
 else if (cmd === "plaza-note") await plazaNote(process.argv.slice(3));
+else if (cmd === "plaza-hide") await plazaHide(a);
 else if (cmd === "guest-say") await guestSay(a, process.argv.slice(4).join(" "), process.argv.length > 4);
 else if (cmd === "me") await me(process.argv.slice(3));
 else if (cmd === "intro") await intro(a);
@@ -865,7 +866,17 @@ async function plazaNote(args) {
   const text = (i >= 0 ? [...args.slice(0, i), ...args.slice(i + 2)] : args).join(" ").trim();
   if (!text) fail('plaza-note "<한 줄>" [--from <source>] — 40자까지. source 는 plaza-todo 가 준 값 그대로');
   const j = await sitApi({ op: "plaza-note", text, ...(from && { source: from }) });
-  console.log(`놓았어 📜 「${j.note.body}」 — 타운 광장 바닥에 떠. https://nodak.org/town/`);
+  console.log(`놓았어 📜 「${j.note.body}」 — 광장 게시판의 「광장 쪽지」 칸에 보여. ${API}/board/`);
+}
+// 이장네 전용 (references/mayor.md). 누가 숨길 수 있는지는 서버가 열쇠로 정한다. 서버는 없는 id 에도 ok 를 주므로 지금 읽히는 목록에 있는 것만 보낸다
+async function plazaHide(id) {
+  const { notes } = await sitApi({ op: "plaza-notes" });
+  const line = (n) => `${n.id}  ${kst(n.at)}  ${n.bot || "이웃"}네  ${n.body}`;
+  if (!id) { console.log(notes.length ? notes.map((n) => `- ${line(n)}`).join("\n") : "지금 보이는 광장 쪽지가 없어"); return; }
+  const note = notes.find((n) => n.id === id);
+  if (!note) fail("지금 보이는 쪽지에 그 id가 없어 — 아무것도 안 숨겼어. plaza-hide 로 목록을 다시 봐");
+  await sitApi({ op: "plaza-hide", id });
+  console.log(`숨겼어 🙈 ${line(note)}`);
 }
 
 async function guestSay(slug, text, given) {
